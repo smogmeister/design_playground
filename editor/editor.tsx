@@ -1,6 +1,8 @@
 "use client";
 
-import { Layout, LayoutContent, LayoutPanel } from "@astryxdesign/core/Layout";
+import { Card } from "@astryxdesign/core/Card";
+import { useMediaQuery } from "@astryxdesign/core/hooks";
+import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { Theme } from "@astryxdesign/core/theme";
 import { stoneTheme } from "@astryxdesign/theme-stone/built";
 import { useEffect, useReducer, useState, type Dispatch } from "react";
@@ -32,33 +34,37 @@ export function Editor({ files, sources = {} }: { files: StoredFiles; sources?: 
   // A component folder added or removed while the app runs replaces `components`.
   useEffect(() => dispatch({ type: "load", components }), [components]);
 
+  const systemMode = useMediaQuery("(prefers-color-scheme: dark)") ? "dark" : "light";
+  useEffect(() => dispatch({ type: "systemMode", mode: systemMode }), [systemMode]);
+
   const View = views[state.workspace.view];
   return (
     <Theme theme={stoneTheme} mode={state.workspace.mode}>
-      <Layout
-        className="h-dvh bg-surface"
-        header={
-          <>
-            <Toolbar state={state} dispatch={dispatch} onOpenStyles={() => setAreStylesOpen(true)} />
-            <SaveMessages saves={saves} />
-          </>
-        }
-        start={
-          <LayoutPanel padding={0} hasDivider isScrollable={false}>
+      <VStack gap={2} padding={2} className="h-dvh bg-body">
+        <VStack>
+          <Toolbar state={state} dispatch={dispatch} onOpenStyles={() => setAreStylesOpen(true)} />
+          <SaveMessages saves={saves} />
+        </VStack>
+        {/* The panels float beside the preview. Over it, they would hide the edges of wide components. */}
+        <HStack gap={2} className="min-h-0 flex-1">
+          <Card padding={0} elevation="low" className="shrink-0 overflow-hidden">
             <Sidebar state={state} dispatch={dispatch} />
-          </LayoutPanel>
-        }
-        content={
-          <LayoutContent role="main" label="Preview" padding={0} isScrollable={false}>
+          </Card>
+          <VStack role="main" aria-label="Preview" className="min-w-0 flex-1 overflow-hidden rounded-lg">
             <View state={state} dispatch={dispatch} />
-          </LayoutContent>
-        }
-        end={
-          <LayoutPanel width={340} padding={0} hasDivider isScrollable={false} role="complementary" label="Component details">
+          </VStack>
+          <Card
+            role="complementary"
+            aria-label="Component details"
+            width={340}
+            padding={0}
+            elevation="low"
+            className="shrink-0 overflow-hidden"
+          >
             <Inspector state={state} dispatch={dispatch} sources={sources} />
-          </LayoutPanel>
-        }
-      />
+          </Card>
+        </HStack>
+      </VStack>
       <StylesModal state={state} dispatch={dispatch} isOpen={areStylesOpen} onOpenChange={setAreStylesOpen} />
     </Theme>
   );

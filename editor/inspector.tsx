@@ -27,7 +27,7 @@ export function Inspector({ state, dispatch, sources }: EditorProps & { sources:
         </LayoutHeader>
       }
       content={
-        <LayoutContent id={PANEL} role="tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={0}>
+        <LayoutContent padding={4} className="pt-0" id={PANEL} role="tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={0}>
           {tab === "controls" && <ControlsTab state={state} dispatch={dispatch} />}
           {tab === "docs" && <DocsTab {...about} />}
           {tab === "specs" && <SpecsTab {...about} />}

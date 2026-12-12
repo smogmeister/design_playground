@@ -258,6 +258,20 @@ test("a workspace with nothing to repair stays the same object, also with no com
   assert.equal(repairWorkspace(emptyState), emptyState.workspace);
 });
 
+test("system mode follows the computer, also after files are read again", () => {
+  const primary = (state: EditorState) => [shown(state).mode, shown(state).vars[""]["--pg-primary"]];
+  const { light, dark } = warmNeutral.colors.primary;
+  const system = run(start, { type: "mode", mode: "system" });
+  assert.deepEqual(primary(system), ["light", light]);
+  assertSavable(system);
+
+  const darkSystem = run(system, { type: "systemMode", mode: "dark" });
+  assert.deepEqual(primary(darkSystem), ["dark", dark]);
+  assert.equal(darkSystem.workspace, system.workspace); // so nothing is saved
+  assert.deepEqual(primary(run(darkSystem, { type: "load", workspace: system.workspace })), ["dark", dark]);
+  assert.deepEqual(primary(run(darkSystem, { type: "mode", mode: "light" })), ["light", light]);
+});
+
 test("loading some files leaves the others alone, and null removes a style", () => {
   const changed = run(start, { type: "setting", name: "label", value: "Send" });
   const loaded = run(changed, { type: "load", styles: { other: null } });

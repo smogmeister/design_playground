@@ -12,7 +12,7 @@ export function SaveMessages({ saves }: { saves: Saves }) {
     action();
   };
   return (
-    <VStack ref={list} role="group" aria-label="Messages" tabIndex={-1} className="outline-none">
+    <VStack ref={list} role="group" aria-label="Messages" tabIndex={-1} className="overflow-hidden rounded-lg outline-none not-empty:mt-2">
       {saves.messages.map((message) => {
         const props = toBanner(message, saves, answer);
         return <Banner key={`${props.title}`} container="section" role="alert" {...props} />;

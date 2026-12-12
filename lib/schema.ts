@@ -215,7 +215,8 @@ export const workspaceSchema = z.strictObject({
   view: z.enum(["focus", "compare", "grid"]),
   grid: z.union([z.strictObject({ group: groupSchema }), z.strictObject({ component: idSchema })]),
   activeStyle: idSchema,
-  mode: modeSchema,
+  /** "system" follows the computer. The store turns it into a Mode. */
+  mode: z.enum([...modeSchema.options, "system"]),
   width: z.enum(["phone", "tablet", "full"]),
   zoom: z.number().min(zoomLimits.min).max(zoomLimits.max),
   selected: z.int().min(0),
