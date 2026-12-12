@@ -40,17 +40,17 @@ export function Editor({ files, sources = {} }: { files: StoredFiles; sources?: 
   const View = views[state.workspace.view];
   return (
     <Theme theme={stoneTheme} mode={state.workspace.mode}>
-      <VStack gap={2} padding={2} className="h-dvh bg-body">
-        <VStack>
+      {/* The preview fills the window and the panels lie on top. Between them, clicks go through to the preview. */}
+      <VStack gap={2} padding={2} className="pointer-events-none relative isolate h-dvh bg-body">
+        <VStack className="*:pointer-events-auto">
           <Toolbar state={state} dispatch={dispatch} onOpenStyles={() => setAreStylesOpen(true)} />
           <SaveMessages saves={saves} />
         </VStack>
-        {/* The panels float beside the preview. Over it, they would hide the edges of wide components. */}
-        <HStack gap={2} className="min-h-0 flex-1">
-          <Card padding={0} elevation="low" className="shrink-0 overflow-hidden">
+        <HStack gap={2} hAlign="between" className="min-h-0 flex-1 *:pointer-events-auto">
+          <Card padding={0} elevation="med" className="shrink-0 overflow-hidden">
             <Sidebar state={state} dispatch={dispatch} />
           </Card>
-          <VStack role="main" aria-label="Preview" className="min-w-0 flex-1 overflow-hidden rounded-lg">
+          <VStack role="main" aria-label="Preview" className="absolute inset-0 -z-10">
             <View state={state} dispatch={dispatch} />
           </VStack>
           <Card
@@ -58,7 +58,7 @@ export function Editor({ files, sources = {} }: { files: StoredFiles; sources?: 
             aria-label="Component details"
             width={340}
             padding={0}
-            elevation="low"
+            elevation="med"
             className="shrink-0 overflow-hidden"
           >
             <Inspector state={state} dispatch={dispatch} sources={sources} />

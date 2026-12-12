@@ -33,7 +33,7 @@ export function Toolbar({ state, dispatch, onOpenStyles }: EditorProps & { onOpe
   const modeLabel = `Mode: ${modeName}. Switch to ${modes[next].name.toLowerCase()}`;
 
   return (
-    <Card padding={2} elevation="low">
+    <Card padding={2} elevation="med">
       <VisuallyHidden as="h1">Design Playground</VisuallyHidden>
       <HStack gap={3} vAlign="center" hAlign="between" wrap="wrap">
         <SegmentedControl
@@ -63,21 +63,6 @@ export function Toolbar({ state, dispatch, onOpenStyles }: EditorProps & { onOpe
             options={zooms.map((zoom) => ({ value: String(zoom), label: `${Math.round(zoom * 100)}%` }))}
             onChange={(zoom) => dispatch({ type: "zoom", zoom: Number(zoom) })}
           />
-        </HStack>
-        <HStack gap={2} vAlign="center" wrap="wrap">
-          <DropdownMenu button={{ label: `Active style: ${styleName}`, children: styleName }} alignment="end" menuWidth={200}>
-            <DropdownMenuRadioGroup
-              label="Active style"
-              value={activeStyle}
-              onChange={(style) => dispatch({ type: "activeStyle", style })}
-            >
-              {Object.entries(state.styles).map(([id, style]) => (
-                <DropdownMenuRadioItem key={id} value={id} label={style.name} />
-              ))}
-            </DropdownMenuRadioGroup>
-            <DropdownMenuDivider />
-            <DropdownMenuItem label="Edit styles…" onClick={onOpenStyles} />
-          </DropdownMenu>
           <IconButton
             label={modeLabel}
             tooltip={modeLabel}
@@ -85,6 +70,19 @@ export function Toolbar({ state, dispatch, onOpenStyles }: EditorProps & { onOpe
             onClick={() => dispatch({ type: "mode", mode: next })}
           />
         </HStack>
+        <DropdownMenu button={{ label: `Active style: ${styleName}`, children: styleName }} alignment="end" menuWidth={200}>
+          <DropdownMenuRadioGroup
+            label="Active style"
+            value={activeStyle}
+            onChange={(style) => dispatch({ type: "activeStyle", style })}
+          >
+            {Object.entries(state.styles).map(([id, style]) => (
+              <DropdownMenuRadioItem key={id} value={id} label={style.name} />
+            ))}
+          </DropdownMenuRadioGroup>
+          <DropdownMenuDivider />
+          <DropdownMenuItem label="Edit styles…" onClick={onOpenStyles} />
+        </DropdownMenu>
       </HStack>
     </Card>
   );
