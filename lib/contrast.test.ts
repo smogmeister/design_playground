@@ -4,10 +4,10 @@ import { contrast } from "./contrast";
 
 // Copied from DESIGN_SYSTEM.md, so editing a style in the app can't break this test.
 const light = {
-  background: "#FDFBF9",
-  surface: "#F6F3EF",
-  foreground: "#272522",
-  muted: "#68625A",
+  background: "#FDFCFB",
+  surface: "#F5F3F0",
+  foreground: "#1E1B18",
+  muted: "#615C56",
   primary: "#1B1916",
   "on-primary": "#FCFAF7",
   accent: "#564B3C",
@@ -28,14 +28,14 @@ const dark: typeof light = {
   "on-error": "#1B1916",
 };
 const table = [
-  ["foreground", "background", "14.81", "14.65"],
-  ["foreground", "surface", "13.82", "13.11"],
-  ["muted", "background", "5.84", "7.26"],
-  ["muted", "surface", "5.45", "6.50"],
-  ["accent", "background", "8.24", "9.86"],
-  ["accent", "surface", "7.69", "8.82"],
-  ["error", "background", "6.23", "8.23"],
-  ["error", "surface", "5.81", "7.36"],
+  ["foreground", "background", "16.73", "14.65"],
+  ["foreground", "surface", "15.48", "13.11"],
+  ["muted", "background", "6.46", "7.26"],
+  ["muted", "surface", "5.97", "6.50"],
+  ["accent", "background", "8.31", "9.86"],
+  ["accent", "surface", "7.68", "8.82"],
+  ["error", "background", "6.27", "8.23"],
+  ["error", "surface", "5.80", "7.36"],
   ["on-primary", "primary", "16.84", "15.32"],
   ["on-accent", "accent", "8.17", "9.41"],
   ["on-error", "error", "6.17", "7.86"],
