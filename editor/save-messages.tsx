@@ -1,17 +1,31 @@
 import { Banner, type BannerProps } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
-import { HStack } from "@astryxdesign/core/Layout";
+import { HStack, VStack } from "@astryxdesign/core/Layout";
+import { useRef } from "react";
 import type { Message, Saves } from "./autosave";
 
 /** Sits under the toolbar. Each message stays until its problem is gone, or until you dismiss a notice. */
 export function SaveMessages({ saves }: { saves: Saves }) {
-  return saves.messages.map((message) => {
-    const props = toBanner(message, saves);
-    return <Banner key={`${props.title}`} container="section" role="alert" {...props} />;
-  });
+  const list = useRef<HTMLDivElement>(null);
+  const answer = (action: () => void) => () => {
+    list.current?.focus(); // the button is about to disappear
+    action();
+  };
+  return (
+    <VStack ref={list} role="group" aria-label="Messages" tabIndex={-1} className="outline-none">
+      {saves.messages.map((message) => {
+        const props = toBanner(message, saves, answer);
+        return <Banner key={`${props.title}`} container="section" role="alert" {...props} />;
+      })}
+    </VStack>
+  );
 }
 
-function toBanner(message: Message, { keepMine, loadTheirs, dismiss }: Saves): BannerProps {
+type Answer = (action: () => void) => () => void;
+
+function toBanner(message: Message, { keepMine, loadTheirs, dismiss }: Saves, answer: Answer): BannerProps {
+  // The workspace waits for the other files, and it holds everything that is not a style or a look.
+  const waiting = "path" in message && message.path !== "workspace.json" ? " Your other changes are saved after that." : "";
   switch (message.kind) {
     case "offline":
       return {
@@ -24,7 +38,7 @@ function toBanner(message: Message, { keepMine, loadTheirs, dismiss }: Saves): B
       return {
         status: "error",
         title: `${message.path} could not be saved`,
-        description: `Your change is still here, and the app tries again after your next change. ${message.detail}`,
+        description: `Your change is still here, and the app tries again after your next change.${waiting} ${message.detail}`,
       };
     case "broken":
       return {
@@ -36,11 +50,11 @@ function toBanner(message: Message, { keepMine, loadTheirs, dismiss }: Saves): B
       return {
         status: "warning",
         title: `${message.path} was changed outside this window`,
-        description: "Your own latest changes to it are not saved yet. Which version do you want to keep?",
+        description: `Your own latest changes to it are not saved yet. Which version do you want to keep?${waiting}`,
         endContent: (
           <HStack gap={2}>
-            <Button label="Keep mine" size="sm" onClick={() => keepMine(message.file)} />
-            <Button label="Load theirs" size="sm" onClick={() => loadTheirs(message.file)} />
+            <Button label="Keep mine" size="sm" onClick={answer(() => keepMine(message.file))} />
+            <Button label="Load theirs" size="sm" onClick={answer(() => loadTheirs(message.file))} />
           </HStack>
         ),
       };
@@ -50,7 +64,7 @@ function toBanner(message: Message, { keepMine, loadTheirs, dismiss }: Saves): B
         title: message.title,
         description: message.detail,
         isDismissable: true,
-        onDismiss: () => dismiss(message),
+        onDismiss: answer(() => dismiss(message)),
       };
   }
 }
