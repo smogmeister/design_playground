@@ -1,0 +1,40 @@
+// For the server only: imports.ts brings the whole TypeScript compiler.
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { ComponentSource, Sources } from "../editor/tabs/docs";
+import { importedComponents } from "./imports";
+
+/** What the Docs and Specs tabs show. `ids` are the known component folders, never something from a request. */
+export function readSources(ids: string[]): Sources {
+  return Object.fromEntries(ids.map((id) => [id, readSource(id, ids)]));
+}
+
+function readSource(id: string, ids: string[]): ComponentSource {
+  const folder = join(/* turbopackIgnore: true */ process.cwd(), "components", id);
+  const files = list(folder).filter((file) => /(?<!\.test)\.tsx?$/.test(file));
+  const imported = new Set(files.flatMap((file) => importedComponents(read(folder, file) ?? "")));
+  return {
+    docs: read(folder, "docs.md"),
+    code: read(folder, "index.tsx"),
+    uses: ids.filter((other) => other !== id && imported.has(other)),
+  };
+}
+
+function list(folder: string): string[] {
+  try {
+    return readdirSync(folder);
+  } catch {
+    return []; // deleted a moment ago
+  }
+}
+
+/** Null when there is no such file, or when another program has it locked: showing these files is never worth a crash. */
+function read(folder: string, file: string): string | null {
+  try {
+    const text = readFileSync(join(/* turbopackIgnore: true */ folder, file), "utf8");
+    // Astryx's code block hides empty lines that end the Windows way.
+    return text.replace(/^\uFEFF/, "").replaceAll("\r\n", "\n");
+  } catch {
+    return null;
+  }
+}
