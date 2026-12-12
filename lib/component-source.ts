@@ -11,13 +11,21 @@ export function readSources(ids: string[]): Sources {
 
 function readSource(id: string, ids: string[]): ComponentSource {
   const folder = join(/* turbopackIgnore: true */ process.cwd(), "components", id);
-  const files = readdirSync(folder).filter((file) => /(?<!\.test)\.tsx?$/.test(file));
+  const files = list(folder).filter((file) => /(?<!\.test)\.tsx?$/.test(file));
   const imported = new Set(files.flatMap((file) => importedComponents(read(folder, file) ?? "")));
   return {
     docs: read(folder, "docs.md"),
     code: read(folder, "index.tsx"),
     uses: ids.filter((other) => other !== id && imported.has(other)),
   };
+}
+
+function list(folder: string): string[] {
+  try {
+    return readdirSync(folder);
+  } catch {
+    return []; // deleted a moment ago
+  }
 }
 
 /** Null when there is no such file, or when another program has it locked: showing these files is never worth a crash. */

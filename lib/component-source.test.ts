@@ -18,10 +18,11 @@ test("reads docs, code and the known components it uses", () => {
     writeFileSync("components/card/title.tsx", 'import Card from "../card";');
     writeFileSync("components/card/card.test.ts", 'import Badge from "../badge";');
 
-    assert.deepEqual(readSources(["badge", "button", "card"]), {
+    assert.deepEqual(readSources(["badge", "button", "card", "deleted"]), {
       badge: { docs: null, code: null, uses: [] },
       button: { docs: "# Button\n\nText", code: "export default null;", uses: [] },
       card: { docs: null, code, uses: ["button"] },
+      deleted: { docs: null, code: null, uses: [] },
     });
   } finally {
     process.chdir(home);

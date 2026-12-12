@@ -47,12 +47,10 @@ export function DocsTab({ state, component, source }: AboutProps) {
           {source.docs}
         </Markdown>
       )}
-      {source.uses.length > 0 && (
-        <VStack gap={2}>
-          <Heading level={3}>Uses</Heading>
-          <Text>{usedNames(state, source.uses)}</Text>
-        </VStack>
-      )}
+      <VStack gap={2}>
+        <Heading level={3}>Uses</Heading>
+        <Text>{usedNames(state, source.uses)}</Text>
+      </VStack>
     </VStack>
   );
 }
