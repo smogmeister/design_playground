@@ -2,7 +2,6 @@
 
 import { Layout, LayoutContent, LayoutPanel } from "@astryxdesign/core/Layout";
 import { Theme } from "@astryxdesign/core/theme";
-import { stoneTheme } from "@astryxdesign/theme-stone/built";
 import { useEffect, useReducer, useState, type Dispatch } from "react";
 import type { StoredFiles } from "../lib/files";
 import { components } from "../lib/settings";
@@ -13,6 +12,7 @@ import { Sidebar } from "./sidebar";
 import { emptyState, reducer, type Action, type EditorState } from "./store";
 import { StylesModal } from "./styles-modal";
 import type { Sources } from "./tabs/docs";
+import { ivoryTheme } from "./theme/ivory";
 import { Toolbar } from "./toolbar";
 import { CompareView } from "./views/compare";
 import { FocusView } from "./views/focus";
@@ -34,7 +34,7 @@ export function Editor({ files, sources = {} }: { files: StoredFiles; sources?: 
 
   const View = views[state.workspace.view];
   return (
-    <Theme theme={stoneTheme} mode={state.workspace.mode}>
+    <Theme theme={ivoryTheme} mode={state.workspace.mode}>
       <Layout
         className="h-dvh bg-surface"
         header={
