@@ -76,7 +76,12 @@ export function Editor({ files, sources = {} }: { files: StoredFiles; sources?: 
           <Card padding={0} elevation="med" className={panel}>
             <Sidebar state={state} dispatch={dispatch} />
           </Card>
-          <VStack role="main" aria-label="Preview" className="absolute inset-0 -z-10">
+          {/* Focus lies under the panels. Compare and Grid sit between them, so no preview is covered. */}
+          <VStack
+            role="main"
+            aria-label="Preview"
+            className={state.workspace.view === "focus" ? "absolute inset-0 -z-10" : "min-w-0 flex-1"}
+          >
             <View state={state} dispatch={dispatch} />
           </VStack>
           <Card
