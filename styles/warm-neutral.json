@@ -1,0 +1,23 @@
+{
+  "name": "Warm Neutral",
+  "colors": {
+    "background": { "light": "#FDFBF9", "dark": "#161412" },
+    "surface": { "light": "#F6F3EF", "dark": "#211F1C" },
+    "foreground": { "light": "#272522", "dark": "#E9E5E0" },
+    "muted": { "light": "#68625A", "dark": "#A8A29A" },
+    "primary": { "light": "#1B1916", "dark": "#F3EFEA" },
+    "on-primary": { "light": "#FCFAF7", "dark": "#1B1916" },
+    "accent": { "light": "#564B3C", "dark": "#C9BCAB" },
+    "on-accent": { "light": "#FCFAF7", "dark": "#1B1916" },
+    "border": { "light": "#E1DDD8", "dark": "#383531" },
+    "error": { "light": "#A43C30", "dark": "#E79A8D" },
+    "on-error": { "light": "#FCFAF7", "dark": "#1B1916" }
+  },
+  "type": {
+    "headingFont": "hanken-grotesk",
+    "bodyFont": "hanken-grotesk",
+    "baseSize": 1,
+    "scale": 1.25,
+    "headingWeight": 500
+  }
+}
