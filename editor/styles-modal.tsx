@@ -120,7 +120,7 @@ function StyleEditor({ state, dispatch }: EditorProps) {
         }
         end={
           // In a narrow window the fields keep their room, and the previews stack.
-          <LayoutPanel width="min(50%, 100% - 640px)" padding={4} hasDivider label="Previews">
+          <LayoutPanel width="min(50%, 100% - 670px)" padding={4} hasDivider label="Previews">
             <Previews state={state} style={id} />
           </LayoutPanel>
         }
