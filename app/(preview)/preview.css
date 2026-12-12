@@ -2,3 +2,64 @@
 @import "tailwindcss" source(none);
 @source "../../components/**/*.tsx";
 @source "./**/*.tsx";
+
+/* Keep `inline`. Each class then reads its variable at the element itself, so nested overrides work. */
+@theme inline {
+  --color-*: initial;
+  --color-background: var(--pg-background);
+  --color-surface: var(--pg-surface);
+  --color-foreground: var(--pg-foreground);
+  --color-muted: var(--pg-muted);
+  --color-primary: var(--pg-primary);
+  --color-on-primary: var(--pg-on-primary);
+  --color-accent: var(--pg-accent);
+  --color-on-accent: var(--pg-on-accent);
+  --color-border: var(--pg-border);
+  --color-error: var(--pg-error);
+  --color-on-error: var(--pg-on-error);
+
+  /* Headings need both font-heading and font-title, the weight. */
+  --font-*: initial;
+  --font-heading: var(--pg-font-heading);
+  --font-body: var(--pg-font-body);
+  --font-weight-title: var(--pg-heading-weight);
+
+  /* Line heights are rounded to the 4px grid. */
+  --text-*: initial;
+  --text-sm: calc(var(--pg-base) * 0.875);
+  --text-sm--line-height: round(1.45em, 0.25rem);
+  --text-base: var(--pg-base);
+  --text-base--line-height: round(1.5em, 0.25rem);
+  --text-lg: calc(var(--pg-base) * var(--pg-scale));
+  --text-lg--line-height: round(1.4em, 0.25rem);
+  --text-lg--letter-spacing: -0.01em;
+  --text-xl: calc(var(--pg-base) * pow(var(--pg-scale), 2));
+  --text-xl--line-height: round(1.25em, 0.25rem);
+  --text-xl--letter-spacing: -0.015em;
+  --text-2xl: calc(var(--pg-base) * pow(var(--pg-scale), 3));
+  --text-2xl--line-height: round(1.2em, 0.25rem);
+  --text-2xl--letter-spacing: -0.02em;
+  --text-3xl: calc(var(--pg-base) * pow(var(--pg-scale), 4));
+  --text-3xl--line-height: round(1.1em, 0.25rem);
+  --text-3xl--letter-spacing: -0.025em;
+  --text-4xl: calc(var(--pg-base) * pow(var(--pg-scale), 5));
+  --text-4xl--line-height: round(1.08em, 0.25rem);
+  --text-4xl--letter-spacing: -0.025em;
+}
+
+/* A plain transition-[...] class gets this duration and curve. */
+@theme {
+  --ease-*: initial;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --default-transition-duration: 150ms;
+  --default-transition-timing-function: var(--ease-out);
+}
+
+/* The page sets this while it applies a new state, so a style or mode change is instant. */
+[data-applying],
+[data-applying] *,
+[data-applying] ::before,
+[data-applying] ::after {
+  transition: none !important;
+}
