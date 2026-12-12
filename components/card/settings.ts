@@ -16,7 +16,6 @@ export default {
     buttonLabel: { section: "content", type: "text", default: "Turn on" },
   },
   states: ["default"],
-  parts: { action: "button" },
   pairs: [
     ["foreground", "surface"],
     ["muted", "surface"],

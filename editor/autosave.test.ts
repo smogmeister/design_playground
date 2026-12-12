@@ -14,11 +14,10 @@ const components: Components = {
     variants: ["default"],
     settings: { label: { section: "content", type: "text", default: "Save" } },
     states: ["default"],
-    parts: {},
     pairs: [],
   },
 };
-const looks: Looks = { quiet: { name: "Quiet", variant: "default", settings: {}, overrides: {} } };
+const looks: Looks = { quiet: { name: "Quiet", variant: "default", settings: {} } };
 const label = (value: string): Action => ({ type: "setting", name: "label", value });
 const rename = (name: string): Action => ({ type: "renameStyle", style: "other", name });
 const showQuiet: Action = { type: "show", component: "button", look: "quiet" };

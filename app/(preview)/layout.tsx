@@ -8,7 +8,8 @@ export const metadata: Metadata = { title: "Preview" };
 export default function PreviewLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" className={fontClasses}>
-      <body className="bg-background antialiased">{children}</body>
+      {/* No background: the editor's canvas shows through, whatever the style. */}
+      <body className="antialiased">{children}</body>
     </html>
   );
 }

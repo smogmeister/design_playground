@@ -1,6 +1,4 @@
 import { EmptyState } from "@astryxdesign/core/EmptyState";
-import { Icon } from "@astryxdesign/core/Icon";
-import { IconButton } from "@astryxdesign/core/IconButton";
 import { SideNav, SideNavItem, SideNavSection } from "@astryxdesign/core/SideNav";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { useState } from "react";
@@ -42,20 +40,7 @@ export function Sidebar({ state, dispatch }: EditorProps) {
         const items = found.filter(([, component]) => component.group === group);
         if (items.length === 0) return null;
         return (
-          <SideNavSection
-            key={group}
-            title={groups[group]}
-            endContent={
-              <IconButton
-                label={`Open ${groups[group]} in Grid`}
-                tooltip={`Open ${groups[group]} in Grid`}
-                icon={<Icon icon="viewColumns" />}
-                variant="ghost"
-                size="sm"
-                onClick={() => dispatch({ type: "grid", target: { group } })}
-              />
-            }
-          >
+          <SideNavSection key={group} title={groups[group]}>
             {items.map(([id, { name }]) => (
               <SideNavItem
                 key={id}

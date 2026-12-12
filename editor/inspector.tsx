@@ -18,7 +18,7 @@ export function Inspector({ state, dispatch, sources }: EditorProps & { sources:
   return (
     <Layout
       header={
-        <LayoutHeader padding={0}>
+        <LayoutHeader padding={0} className="pt-2">
           <TabList role="tablist" aria-label="Component details" layout="fill" hasDivider value={tab} onChange={setTab}>
             <Tab id="tab-controls" value="controls" label="Controls" panelId={PANEL} />
             <Tab id="tab-docs" value="docs" label="Docs" panelId={PANEL} />
@@ -27,7 +27,8 @@ export function Inspector({ state, dispatch, sources }: EditorProps & { sources:
         </LayoutHeader>
       }
       content={
-        <LayoutContent padding={4} className="pt-0" id={PANEL} role="tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={0}>
+        // The key makes each tab start at the top.
+        <LayoutContent key={tab} padding={0} id={PANEL} role="tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={0}>
           {tab === "controls" && <ControlsTab state={state} dispatch={dispatch} />}
           {tab === "docs" && <DocsTab {...about} />}
           {tab === "specs" && <SpecsTab {...about} />}

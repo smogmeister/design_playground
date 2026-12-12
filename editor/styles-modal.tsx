@@ -3,19 +3,17 @@ import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
-import { Grid } from "@astryxdesign/core/Grid";
-import { HStack, Layout, LayoutContent, LayoutFooter, LayoutPanel, VStack } from "@astryxdesign/core/Layout";
+import { HStack, Layout, LayoutContent, LayoutFooter, LayoutHeader, LayoutPanel, VStack } from "@astryxdesign/core/Layout";
 import { List, ListItem } from "@astryxdesign/core/List";
-import { Heading, Text } from "@astryxdesign/core/Text";
+import { MoreMenu } from "@astryxdesign/core/MoreMenu";
+import { Tab, TabList } from "@astryxdesign/core/TabList";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { nameSchema, own, styleUses, toId, type Group, type StyleUse } from "../lib/schema";
+import { useEffect, useRef, useState } from "react";
+import { nameSchema, own, toId } from "../lib/schema";
 import type { Saves } from "./autosave";
 import type { EditorProps } from "./editor";
-import { PreviewFrame } from "./preview-frame";
 import { SaveMessages } from "./save-messages";
-import { previewState, type EditorState } from "./store";
-import { CheckedInput, ColorFields, TypeFields } from "./style-fields";
+import { ColorFields, TypeFields } from "./style-fields";
 
 type Props = EditorProps & { saves: Saves; isOpen: boolean; onOpenChange: (isOpen: boolean) => void };
 
@@ -26,7 +24,7 @@ const parseName = (text: string) => nameSchema.safeParse(text).data;
 /** Every change applies at once and is saved by itself. */
 export function StylesModal({ state, dispatch, saves, isOpen, onOpenChange }: Props) {
   return (
-    <Dialog isOpen={isOpen} onOpenChange={onOpenChange} width="min(1360px, 95vw)" maxHeight={HEIGHT}>
+    <Dialog isOpen={isOpen} onOpenChange={onOpenChange} width="min(920px, 95vw)" maxHeight={HEIGHT}>
       <VStack height={HEIGHT}>
         <Layout
           header={
@@ -44,12 +42,15 @@ export function StylesModal({ state, dispatch, saves, isOpen, onOpenChange }: Pr
   );
 }
 
-/** `from` is the style that the new one starts as a copy of. */
-type Naming = { from: string; isDuplicate: boolean };
+/** A new style starts as a copy of `style`. */
+type Naming = { action: "create" | "duplicate" | "rename"; style: string };
+
+const PANEL = "styles-panel";
 
 function StyleEditor({ state, dispatch }: EditorProps) {
-  const { styles, looks, workspace } = state;
+  const { styles, workspace } = state;
   const [chosen, setChosen] = useState(workspace.activeStyle);
+  const [tab, setTab] = useState("colours");
   const [naming, setNaming] = useState<Naming | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isRefused, setIsRefused] = useState(false);
@@ -63,82 +64,106 @@ function StyleEditor({ state, dispatch }: EditorProps) {
     setChosen(id);
     setIsRefused(false);
   };
-  const create = (name: string) => {
+  const submitName = (name: string) => {
     if (!naming) return;
-    dispatch(naming.isDuplicate ? { type: "duplicateStyle", style: naming.from, name } : { type: "createStyle", name });
-    choose(toId(name, Object.keys(styles), "style")); // the id the store gives it
+    if (naming.action === "rename") dispatch({ type: "renameStyle", style: naming.style, name });
+    else {
+      dispatch(naming.action === "duplicate" ? { type: "duplicateStyle", style: naming.style, name } : { type: "createStyle", name });
+      choose(toId(name, Object.keys(styles), "style")); // the id the store gives it
+    }
     setNaming(null);
   };
-  const uses = styleUses(id, workspace, looks);
+  const askToDelete = (id: string) => {
+    choose(id); // so the reason or the question is about the style you see
+    if (id === workspace.activeStyle) setIsRefused(true);
+    else setIsDeleting(true);
+  };
 
   return (
     <>
       <Layout
         start={
-          <LayoutPanel width={220} padding={3} hasDivider label="All styles">
+          <LayoutPanel width={240} padding={3} hasDivider label="All styles">
             <VStack gap={3}>
               <List density="compact">
                 {Object.entries(styles).map(([other, { name }]) => (
-                  <ListItem key={other} label={name} isSelected={other === id} onClick={() => choose(other)} />
+                  <ListItem
+                    key={other}
+                    label={name}
+                    isSelected={other === id}
+                    onClick={() => choose(other)}
+                    endContent={
+                      <MoreMenu
+                        label={`Options for ${name}`}
+                        size="sm"
+                        alignment="end"
+                        items={[
+                          { label: "Rename", onClick: () => setNaming({ action: "rename", style: other }) },
+                          { label: "Duplicate", onClick: () => setNaming({ action: "duplicate", style: other }) },
+                          { type: "divider" },
+                          { label: "Delete", variant: "destructive", onClick: () => askToDelete(other) },
+                        ]}
+                      />
+                    }
+                  />
                 ))}
               </List>
-              <Button label="New style" onClick={() => setNaming({ from: workspace.activeStyle, isDuplicate: false })} />
+              <Button label="New style" onClick={() => setNaming({ action: "create", style: workspace.activeStyle })} />
             </VStack>
           </LayoutPanel>
         }
         content={
-          <LayoutContent padding={4}>
-            {/* The keys drop half-typed values when another style is shown. */}
-            <VStack gap={6}>
-              <VStack gap={3}>
-                <HStack gap={2} vAlign="end">
-                  <CheckedInput
-                    key={id}
-                    label="Name"
-                    width="100%"
-                    value={style.name}
-                    parse={parseName}
-                    error={NAME_ERROR}
-                    onChange={(name) => dispatch({ type: "renameStyle", style: id, name })}
-                  />
-                  <Button label="Duplicate" className="shrink-0" onClick={() => setNaming({ from: id, isDuplicate: true })} />
-                  <Button
-                    label="Delete"
-                    className="shrink-0"
-                    onClick={() => (uses.length > 0 ? setIsRefused(true) : setIsDeleting(true))}
-                  />
-                </HStack>
-                {isRefused && uses.length > 0 && (
-                  <Banner
-                    role="alert"
-                    status="warning"
-                    title={`${style.name} can't be deleted, because it is still used`}
-                    description={uses.map((use) => describeUse(use, state)).join(" ")}
-                  />
-                )}
-              </VStack>
-              <Fields title="Colours">
-                <ColorFields key={id} values={style.colors} onChange={(values) => dispatch({ type: "editStyle", style: id, values })} />
-              </Fields>
-              <Fields title="Typography">
-                <TypeFields key={id} values={style.type} onChange={(values) => dispatch({ type: "editStyle", style: id, values })} />
-              </Fields>
-            </VStack>
-          </LayoutContent>
-        }
-        end={
-          // In a narrow window the fields keep their room, and the previews stack.
-          <LayoutPanel width="min(50%, 100% - 670px)" padding={4} hasDivider label="Previews">
-            <Previews state={state} style={id} />
-          </LayoutPanel>
+          <Layout
+            header={
+              <LayoutHeader padding={0} className="pt-2">
+                <TabList role="tablist" aria-label={`Values of ${style.name}`} hasDivider value={tab} onChange={setTab}>
+                  <Tab id="styles-tab-colours" value="colours" label="Colours" panelId={PANEL} />
+                  <Tab id="styles-tab-typography" value="typography" label="Typography" panelId={PANEL} />
+                </TabList>
+              </LayoutHeader>
+            }
+            content={
+              // The key makes each tab start at the top, and drops half-typed values when another style is shown.
+              <LayoutContent
+                key={`${id} ${tab}`}
+                padding={4}
+                className="overscroll-contain"
+                id={PANEL}
+                role="tabpanel"
+                aria-labelledby={`styles-tab-${tab}`}
+                tabIndex={0}
+              >
+                <VStack gap={4}>
+                  {isRefused && id === workspace.activeStyle && (
+                    <Banner
+                      role="alert"
+                      status="warning"
+                      title={`${style.name} can't be deleted, because it is still used`}
+                      description="It is the active style, so choose another one in the toolbar first."
+                    />
+                  )}
+                  {tab === "colours" && (
+                    <ColorFields
+                      values={style.colors}
+                      names={style.colorNames}
+                      onChange={(values) => dispatch({ type: "editStyle", style: id, values })}
+                      onRename={(color, name) => dispatch({ type: "renameColor", style: id, color, name })}
+                    />
+                  )}
+                  {tab === "typography" && (
+                    <TypeFields values={style.type} onChange={(values) => dispatch({ type: "editStyle", style: id, values })} />
+                  )}
+                </VStack>
+              </LayoutContent>
+            }
+          />
         }
       />
       {naming && (
         <NameDialog
-          title={naming.isDuplicate ? "Duplicate style" : "New style"}
-          source={styles[naming.from]?.name ?? ""}
-          initialName={naming.isDuplicate ? `${styles[naming.from]?.name} copy` : ""}
-          onCreate={create}
+          action={naming.action}
+          source={styles[naming.style]?.name ?? ""}
+          onSubmit={submitName}
           onClose={() => setNaming(null)}
         />
       )}
@@ -157,59 +182,30 @@ function StyleEditor({ state, dispatch }: EditorProps) {
   );
 }
 
-function Fields({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <VStack gap={2}>
-      <Heading level={3}>{title}</Heading>
-      {children}
-    </VStack>
-  );
-}
+const nameDialogs = {
+  create: { title: "New style", submit: "Create style", initialName: () => "" },
+  duplicate: { title: "Duplicate style", submit: "Create style", initialName: (source: string) => `${source} copy` },
+  rename: { title: "Rename style", submit: "Rename", initialName: (source: string) => source },
+};
 
-// Room for one component at its defaults. A taller one scrolls.
-const previewHeights: Record<Group, number> = { atom: 120, molecule: 300, organism: 480 };
+type NameDialogProps = { action: Naming["action"]; source: string; onSubmit: (name: string) => void; onClose: () => void };
 
-/** Every component at its defaults, in light and dark. */
-function Previews({ state, style }: { state: EditorState; style: string }) {
-  return (
-    <VStack gap={4}>
-      {Object.entries(state.components).map(([component, { name, group, states }]) => (
-        <VStack key={component} gap={2}>
-          <Text weight="medium">{name}</Text>
-          <Grid columns={{ minWidth: 240, max: 2 }} gap={2}>
-            {(["light", "dark"] as const).map((mode) => {
-              const shown = previewState(state, { component, look: null, drafts: {}, state: states[0] }, { style, mode });
-              return (
-                shown && (
-                  <VStack key={mode} height={previewHeights[group]} className="overflow-hidden rounded-lg border border-border">
-                    <PreviewFrame title={`${name}, ${mode}`} state={shown} width="full" zoom={1} loading="lazy" />
-                  </VStack>
-                )
-              );
-            })}
-          </Grid>
-        </VStack>
-      ))}
-    </VStack>
-  );
-}
-
-type NameDialogProps = { title: string; source: string; initialName: string; onCreate: (name: string) => void; onClose: () => void };
-
-function NameDialog({ title, source, initialName, onCreate, onClose }: NameDialogProps) {
-  const [text, setText] = useState(initialName);
+function NameDialog({ action, source, onSubmit, onClose }: NameDialogProps) {
+  const { title, submit: submitLabel, initialName } = nameDialogs[action];
+  const subtitle = action === "rename" ? undefined : `Starts as a copy of ${source}.`;
+  const [text, setText] = useState(() => initialName(source));
   const [hasTried, setHasTried] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   // Not hasAutoFocus: in development React runs effects twice, and the second time the title takes the focus.
   useEffect(() => input.current?.focus(), []);
 
   const name = parseName(text);
-  const submit = () => (name === undefined ? setHasTried(true) : onCreate(name));
+  const submit = () => (name === undefined ? setHasTried(true) : onSubmit(name));
   return (
     <Dialog isOpen purpose="form" onOpenChange={onClose}>
       <Layout
         height="auto"
-        header={<DialogHeader title={title} subtitle={`Starts as a copy of ${source}.`} onOpenChange={onClose} />}
+        header={<DialogHeader title={title} subtitle={subtitle} onOpenChange={onClose} />}
         content={
           <LayoutContent>
             <TextInput
@@ -231,20 +227,11 @@ function NameDialog({ title, source, initialName, onCreate, onClose }: NameDialo
           <LayoutFooter>
             <HStack gap={2} hAlign="end">
               <Button label="Cancel" variant="ghost" onClick={onClose} />
-              <Button label="Create style" variant="primary" onClick={submit} />
+              <Button label={submitLabel} variant="primary" onClick={submit} />
             </HStack>
           </LayoutFooter>
         }
       />
     </Dialog>
   );
-}
-
-function describeUse(use: StyleUse, { components, looks, workspace }: EditorState): string {
-  if (use.where === "toolbar") return "It is the active style, so choose another one in the toolbar first.";
-  const component = own(components, use.component)?.name ?? use.component;
-  const look = use.look === null ? undefined : (own(own(looks, use.component) ?? {}, use.look)?.name ?? use.look);
-  if (use.where === "look") return `The look “${look}” of ${component} uses it.`;
-  const preview = workspace.previews.length > 1 ? ` in preview ${use.preview + 1}` : "";
-  return `Your changes to ${look ? `the look “${look}” of ${component}` : component}${preview} use it.`;
 }

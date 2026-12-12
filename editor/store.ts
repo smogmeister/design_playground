@@ -2,11 +2,8 @@ import {
   draftKey,
   isValidSetting,
   nameSchema,
-  overrideSchema,
   own,
-  partPaths,
   styleSchema,
-  styleUses,
   toId,
   zoomLimits,
   type ColorToken,
@@ -14,8 +11,6 @@ import {
   type ComponentSettings,
   type Looks,
   type Mode,
-  type Override,
-  type Overrides,
   type Preview,
   type PreviewState,
   type SettingValue,
@@ -23,7 +18,6 @@ import {
   type Style,
   type Styles,
   type StyleValues,
-  type TypeField,
   type Workspace,
 } from "../lib/schema";
 import { mergeValues, styleVars } from "../lib/style-vars";
@@ -42,8 +36,6 @@ export type EditorState = {
   systemMode: Mode;
 };
 
-export type ResetTarget = "style" | { color: ColorToken; mode?: Mode } | { type: TypeField };
-
 /** Setup and look actions apply to the selected preview. Names that are blank or too long are ignored. */
 export type Action =
   // Files. Anything left out stays as it is; a style that is null no longer exists on disk.
@@ -60,7 +52,6 @@ export type Action =
   | { type: "activeStyle"; style: string }
   | { type: "mode"; mode: Workspace["mode"] }
   | { type: "systemMode"; mode: Mode }
-  | { type: "width"; width: Workspace["width"] }
   | { type: "zoom"; zoom: number }
   // Previews
   | { type: "select"; preview: number }
@@ -70,8 +61,6 @@ export type Action =
   | { type: "variant"; variant: string }
   | { type: "setting"; name: string; value: SettingValue }
   | { type: "state"; state: string }
-  | { type: "override"; part: string; override: Override } // merged into what is already overridden
-  | { type: "resetOverride"; part: string; target: ResetTarget }
   | { type: "resetDraft" }
   // Looks
   | { type: "saveLook"; name: string }
@@ -83,7 +72,8 @@ export type Action =
   | { type: "duplicateStyle"; style: string; name: string }
   | { type: "renameStyle"; style: string; name: string }
   | { type: "editStyle"; style: string; values: StyleValues }
-  | { type: "deleteStyle"; style: string }; // ignored while styleUses() finds a use
+  | { type: "renameColor"; style: string; color: ColorToken; name: string } // blank brings back the default name
+  | { type: "deleteStyle"; style: string }; // ignored for the active style
 
 const DEFAULT_STYLE = "warm-neutral";
 
@@ -96,7 +86,6 @@ export const emptyState: EditorState = {
     grid: { group: "atom" },
     activeStyle: DEFAULT_STYLE,
     mode: "light",
-    width: "full",
     zoom: 1,
     selected: 0,
     previews: [],
@@ -122,8 +111,6 @@ export function reducer(state: EditorState, action: Action): EditorState {
       return setWorkspace(state, { mode: action.mode });
     case "systemMode":
       return state.systemMode === action.mode ? state : { ...state, systemMode: action.mode };
-    case "width":
-      return setWorkspace(state, { width: action.width });
     case "zoom":
       return setWorkspace(state, { zoom: Math.min(zoomLimits.max, Math.max(zoomLimits.min, action.zoom)) });
 
@@ -163,17 +150,6 @@ export function reducer(state: EditorState, action: Action): EditorState {
           ? { ...preview, state: action.state }
           : preview,
       );
-    case "override": {
-      // Previews show a value before it is saved, so it has to be checked here as well as in the save route.
-      const override = overrideSchema.safeParse(prune(action.override));
-      if (!override.success) return state;
-      return editOverride(state, action.part, (current) => ({
-        style: override.data.style ?? current.style,
-        values: mergeValues(current.values ?? {}, override.data.values ?? {}),
-      }));
-    }
-    case "resetOverride":
-      return editOverride(state, action.part, (current) => resetOverride(current, action.target));
     case "resetDraft":
       return setPreview(state, (preview) => withoutDraft(preview, draftKey(preview.component, preview.look)));
 
@@ -229,8 +205,18 @@ export function reducer(state: EditorState, action: Action): EditorState {
       const edited = style && styleSchema.safeParse(mergeValues(style, action.values));
       return edited?.success ? setStyle(state, action.style, edited.data) : state;
     }
+    case "renameColor": {
+      const style = own(state.styles, action.style);
+      if (!style) return state;
+      const { colorNames, ...rest } = style;
+      const names = { ...colorNames };
+      delete names[action.color];
+      if (action.name.trim()) names[action.color] = action.name;
+      const renamed = styleSchema.safeParse(Object.keys(names).length > 0 ? { ...rest, colorNames: names } : rest);
+      return renamed.success ? setStyle(state, action.style, renamed.data) : state;
+    }
     case "deleteStyle": {
-      if (styleUses(action.style, state.workspace, state.looks).length > 0) return state;
+      if (action.style === state.workspace.activeStyle) return state;
       const { [action.style]: _, ...styles } = state.styles;
       return { ...state, styles };
     }
@@ -259,18 +245,15 @@ function currentMode({ workspace, systemMode }: EditorState): Mode {
   return workspace.mode === "system" ? systemMode : workspace.mode;
 }
 
-/**
- * The complete state to send to a preview iframe. Grid passes previews that are not in the workspace,
- * and the styles modal passes its own style and mode.
- */
+/** The complete state to send to a preview iframe. Grid passes previews that are not in the workspace. */
 export function previewState(
   state: EditorState,
   preview: Pick<Preview, "component" | "look" | "drafts" | "state">,
-  { style = state.workspace.activeStyle, mode = currentMode(state) }: { style?: string; mode?: Mode } = {},
 ): PreviewState | undefined {
   const component = own(state.components, preview.component);
   const setup = currentSetup(state, preview);
   if (!component || !setup) return undefined;
+  const mode = currentMode(state);
   return {
     component: preview.component,
     variant: setup.variant,
@@ -279,7 +262,7 @@ export function previewState(
       Object.entries(component.settings).map(([name, setting]) => [name, own(setup.settings, name) ?? setting.default]),
     ),
     mode,
-    vars: styleVars(own(state.styles, style), setup.overrides, state.styles, mode),
+    vars: styleVars(own(state.styles, state.workspace.activeStyle), mode),
   };
 }
 
@@ -375,11 +358,11 @@ function addStyle(state: EditorState, name: string, from: string): EditorState {
 
 function savedSetup(state: EditorState, component: ComponentSettings, preview: Pick<Preview, "component" | "look">): Setup {
   const look = preview.look === null ? undefined : findLook(state, preview.component, preview.look);
-  return fitSetup(component, look ?? { variant: component.variants[0], settings: {}, overrides: {} });
+  return fitSetup(component, look ?? { variant: component.variants[0], settings: {} });
 }
 
 /** Drops what the component no longer has, and settings that equal their default. */
-function fitSetup(component: ComponentSettings, { variant, settings, overrides }: Setup): Setup {
+function fitSetup(component: ComponentSettings, { variant, settings }: Setup): Setup {
   return {
     variant: component.variants.includes(variant) ? variant : component.variants[0],
     settings: Object.fromEntries(
@@ -388,7 +371,6 @@ function fitSetup(component: ComponentSettings, { variant, settings, overrides }
         return setting && value !== setting.default && isValidSetting(setting, value);
       }),
     ),
-    overrides,
   };
 }
 
@@ -406,23 +388,6 @@ function editSetup(state: EditorState, change: (setup: Setup, component: Compone
   });
 }
 
-function editOverride(state: EditorState, part: string, change: (override: Override) => Override): EditorState {
-  return editSetup(state, (setup) => {
-    const { component } = state.workspace.previews[state.workspace.selected];
-    if (part !== "" && !own(partPaths(state.components, component), part)) return setup;
-    const overrides = { ...setup.overrides, [part]: change(own(setup.overrides, part) ?? {}) };
-    return { ...setup, overrides: prune(overrides) as Overrides };
-  });
-}
-
-function resetOverride(override: Override, target: ResetTarget): Override {
-  if (target === "style") return { ...override, style: undefined };
-  const { colors, type } = override.values ?? {};
-  if ("type" in target) return { ...override, values: { colors, type: { ...type, [target.type]: undefined } } };
-  const color = target.mode ? { ...colors?.[target.color], [target.mode]: undefined } : undefined;
-  return { ...override, values: { colors: { ...colors, [target.color]: color }, type } };
-}
-
 function withoutDraft(preview: Preview, key: string): Preview {
   if (!own(preview.drafts, key)) return preview;
   const { [key]: _, ...drafts } = preview.drafts;
@@ -432,15 +397,6 @@ function withoutDraft(preview: Preview, key: string): Preview {
 /** Removes a draft from every preview. */
 function removeDrafts(state: EditorState, key: string): EditorState {
   return setWorkspace(state, { previews: state.workspace.previews.map((preview) => withoutDraft(preview, key)) });
-}
-
-/** Without undefined values and objects that end up empty, so "nothing overridden" is always `{}`. */
-function prune(value: object): object {
-  return Object.fromEntries(
-    Object.entries(value)
-      .map(([key, item]) => [key, typeof item === "object" && item !== null ? prune(item) : item])
-      .filter(([, item]) => item !== undefined && !(typeof item === "object" && Object.keys(item).length === 0)),
-  );
 }
 
 /** Deep equality for stored data. Key order does not matter. */

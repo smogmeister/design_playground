@@ -10,21 +10,17 @@ import {
   isValidSetting,
   looksSchema,
   own,
-  partPaths,
   styleSchema,
   type Components,
   type Looks,
   type Mode,
-  type Overrides,
-  type Style,
   type Styles,
 } from "../lib/schema";
-import { styleVars } from "../lib/style-vars";
 import { hardCoded, usedColours } from "./source";
 
 const required = {
   "index.tsx": "Add the component itself, as the default export.",
-  "settings.ts": "Add its group, variants, settings, states, parts and colour pairs.",
+  "settings.ts": "Add its group, variants, settings, states and colour pairs.",
   "docs.md": "Describe what it is for, when to use it and when not to.",
   "looks.json": "Add it with {} as its content.",
 };
@@ -85,17 +81,9 @@ export async function findProblems(root: string): Promise<string[]> {
       }
     }
   }
-  for (const [id, { parts }] of Object.entries(components)) {
-    for (const [part, child] of Object.entries(parts)) {
-      if (ids.includes(child)) continue;
-      problems.push(`components/${id}/settings.ts: the part "${part}" holds "${child}", which doesn't exist. Use a folder name from components/.`);
-    }
-  }
 
   // Source
 
-  /** The tokens each component fills a background with itself. */
-  const fills: Record<string, Set<string>> = {};
   const sources = list("components").length ? readdirSync(join(root, "components"), { recursive: true, encoding: "utf8" }) : [];
   for (const name of sources) {
     if (!/(?<!\.test)\.(tsx?|jsx?|mjs|css)$/.test(name)) continue;
@@ -123,8 +111,7 @@ export async function findProblems(root: string): Promise<string[]> {
       );
     }
 
-    for (const { line, token, word, isText, isFill } of usedColours(file, source)) {
-      if (isFill) (fills[id] ??= new Set()).add(token);
+    for (const { line, token, word, isText } of usedColours(file, source)) {
       // Hover fills such as bg-foreground/6 use a text colour, so a background may be on either side of a pair.
       if (settings.pairs.some(([text, background]) => token === text || (!isText && token === background))) continue;
       const pair = isText ? `["${token}", the background behind it]` : `[the text on it, "${token}"]`;
@@ -139,7 +126,6 @@ export async function findProblems(root: string): Promise<string[]> {
   for (const [id, componentLooks] of Object.entries(looks)) {
     const settings = own(components, id);
     if (!settings) continue;
-    const parts = partPaths(components, id);
     for (const look of Object.values(componentLooks)) {
       const report = (problem: string) => problems.push(`components/${id}/looks.json: the look "${look.name}" ${problem}`);
       const oneOf = (names: string[]) => (names.length ? `Use one of: ${names.join(", ")}.` : "Remove it.");
@@ -152,12 +138,6 @@ export async function findProblems(root: string): Promise<string[]> {
         else if (!isValidSetting(setting, value)) {
           const { section: _, ...allowed } = setting;
           report(`has ${JSON.stringify(value)} for "${name}", which doesn't fit. Use a value that fits ${JSON.stringify(allowed)}.`);
-        }
-      }
-      for (const [part, override] of Object.entries(look.overrides)) {
-        if (part !== "" && !own(parts, part)) report(`overrides the part "${part}", which doesn't exist. ${oneOf(Object.keys(parts))}`);
-        if (override.style !== undefined && !styleIds.includes(override.style)) {
-          report(`uses the style "${override.style}", which doesn't exist. ${oneOf(styleIds)}`);
         }
       }
     }
@@ -177,47 +157,13 @@ export async function findProblems(root: string): Promise<string[]> {
 
   for (const [styleId, style] of Object.entries(styles)) {
     for (const mode of modes) {
-      for (const [id, { name, pairs }] of Object.entries(components)) {
+      for (const { name, pairs } of Object.values(components)) {
         for (const pair of pairs) {
           const colours = pair.map((token) => style.colors[token][mode]) as [string, string];
           checkPair((problem) => `styles/${styleId}.json: ${problem}. Change one of the two colours. Used by`, name, pair, colours, mode);
         }
-        for (const look of Object.values(own(looks, id) ?? {})) {
-          for (const { part, child, colour } of lookColours(id, style, look.overrides, mode)) {
-            for (const pair of own(components, child)?.pairs ?? []) {
-              const colours: [string, string] = [colour(pair[0]), colour(pair[1], true)];
-              // Without a difference the style itself has the problem, which is reported above.
-              if (pair.every((token, i) => style.colors[token][mode] === colours[i])) continue;
-              const place = part ? `, in the part "${part}",` : "";
-              checkPair(
-                (problem) => `components/${id}/looks.json: the look "${look.name}"${place} has too little contrast: ${problem}. Change its overrides. With the active style`,
-                style.name,
-                pair,
-                colours,
-                mode,
-              );
-            }
-          }
-        }
       }
     }
-  }
-
-  /** The colours in a look, for the component itself (part "") and everything nested in it. The closest override wins. */
-  function lookColours(id: string, style: Style, overrides: Overrides, mode: Mode) {
-    const vars = styleVars(style, overrides, styles, mode);
-    const children: Record<string, string> = { "": id, ...partPaths(components, id) };
-    const parentOf = (part: string) => part.slice(0, Math.max(0, part.lastIndexOf("/")));
-    const text = (part: string, token: string): string =>
-      own(own(vars, part) ?? {}, `--pg-${token}`) ?? text(parentOf(part), token);
-    // A part that doesn't fill its own background sits on its parent's, which the part's override doesn't change.
-    const background = (part: string, token: string): string =>
-      part === "" || own(fills, children[part])?.has(token) ? text(part, token) : background(parentOf(part), token);
-    return Object.entries(children).map(([part, child]) => ({
-      part,
-      child,
-      colour: (token: string, isBackground = false) => (isBackground ? background : text)(part, token),
-    }));
   }
 
   return [...problems, ...[...lowContrast].map(([problem, where]) => `${problem}: ${[...where].join(", ")}.`)];

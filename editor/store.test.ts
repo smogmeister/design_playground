@@ -19,7 +19,6 @@ const components: Components = {
       label: { section: "content", type: "text", default: "Save" },
     },
     states: ["default", "disabled"],
-    parts: {},
     pairs: [],
   },
   card: {
@@ -28,11 +27,10 @@ const components: Components = {
     variants: ["stacked", "side-by-side"],
     settings: { padding: { section: "layout", type: "select", options: ["sm", "md", "lg"], default: "md" } },
     states: ["default"],
-    parts: { action: "button" },
     pairs: [],
   },
 };
-const looks = { card: { quiet: { name: "Quiet", variant: "stacked", settings: { padding: "sm" }, overrides: {} } } };
+const looks = { card: { quiet: { name: "Quiet", variant: "stacked", settings: { padding: "sm" } } } };
 
 const run = (state: EditorState, ...actions: Action[]) => actions.reduce(reducer, state);
 const start = run(emptyState, { type: "load", components, looks, styles: { "warm-neutral": warmNeutral, other } });
@@ -78,14 +76,14 @@ test("the first change creates a draft, switching away and back keeps it, and re
 
 test("each look keeps its own draft, and the look itself does not change", () => {
   const changed = run(start, showQuiet, padding("lg"), showCard, { type: "variant", variant: "side-by-side" }, showQuiet);
-  assert.deepEqual(setup(changed), { variant: "stacked", settings: { padding: "lg" }, overrides: {} });
-  assert.deepEqual(setup(run(changed, showCard)), { variant: "side-by-side", settings: {}, overrides: {} });
+  assert.deepEqual(setup(changed), { variant: "stacked", settings: { padding: "lg" } });
+  assert.deepEqual(setup(run(changed, showCard)), { variant: "side-by-side", settings: {} });
   assert.equal(changed.looks, start.looks);
 });
 
 test('"Update look" changes the look and removes the draft', () => {
   const updated = run(start, showQuiet, padding("lg"), { type: "updateLook" });
-  assert.deepEqual(updated.looks.card.quiet, { name: "Quiet", variant: "stacked", settings: { padding: "lg" }, overrides: {} });
+  assert.deepEqual(updated.looks.card.quiet, { name: "Quiet", variant: "stacked", settings: { padding: "lg" } });
   assert.ok(!hasDraft(selected(updated)));
   assert.equal(shown(updated).settings.padding, "lg");
   assert.equal(run(start, showCard, padding("lg"), { type: "updateLook" }).looks, start.looks, "only works on a look");
@@ -93,7 +91,7 @@ test('"Update look" changes the look and removes the draft', () => {
 
 test('"Save as look" stores the setup under a free id, opens it, and keeps the draft it came from', () => {
   const saved = run(start, showCard, padding("lg"), { type: "saveLook", name: " Quiet " });
-  assert.deepEqual(saved.looks.card["quiet-2"], { name: "Quiet", variant: "stacked", settings: { padding: "lg" }, overrides: {} });
+  assert.deepEqual(saved.looks.card["quiet-2"], { name: "Quiet", variant: "stacked", settings: { padding: "lg" } });
   assert.equal(selected(saved).look, "quiet-2");
   assert.ok(!hasDraft(selected(saved)));
   assert.equal(shown(run(saved, showCard)).settings.padding, "lg");
@@ -141,39 +139,9 @@ test("values a component does not allow are ignored", () => {
     { type: "show", component: "card", look: "nope" },
     { type: "select", preview: 7 },
     { type: "activeStyle", style: "nope" },
-    { type: "override", part: "nope", override: { style: "other" } },
-    { type: "override", part: "", override: { values: { colors: { primary: { light: "red; }" } } } } },
   ] satisfies Action[]) {
     assert.equal(run(start, action), start, JSON.stringify(action));
   }
-});
-
-test("overrides add up, and each value resets by itself", () => {
-  const primary = (light: string): Action => ({ type: "override", part: "action", override: { values: { colors: { primary: { light } } } } });
-  const changed = run(
-    start,
-    showCard,
-    primary("#333333"),
-    { type: "override", part: "action", override: { values: { colors: { primary: { dark: "#cccccc" } }, type: { baseSize: 1.25 } } } },
-    { type: "override", part: "", override: { style: "other" } },
-  );
-  assert.deepEqual(setup(changed)?.overrides, {
-    action: { values: { colors: { primary: { light: "#333333", dark: "#cccccc" } }, type: { baseSize: 1.25 } } },
-    "": { style: "other" },
-  });
-  assert.deepEqual(shown(changed).vars.action, { "--pg-primary": "#333333", "--pg-base": "1.25rem" });
-  assert.equal(shown(changed).vars[""]["--pg-primary"], "#111111");
-  assertSavable(changed);
-
-  const reset = run(
-    changed,
-    { type: "resetOverride", part: "action", target: { color: "primary", mode: "light" } },
-    { type: "resetOverride", part: "action", target: { type: "baseSize" } },
-    { type: "resetOverride", part: "", target: "style" },
-  );
-  assert.deepEqual(setup(reset)?.overrides, { action: { values: { colors: { primary: { dark: "#cccccc" } } } } });
-  const all = run(reset, { type: "resetOverride", part: "action", target: { color: "primary" } });
-  assert.ok(!hasDraft(selected(all)));
 });
 
 test("Compare shows an even number, and new previews copy the selected one", () => {
@@ -206,10 +174,17 @@ test("styles can be created, duplicated, renamed and edited", () => {
   assertSavable(state);
 });
 
-test("a style in use cannot be deleted", () => {
+test("a colour can be renamed, and a blank name brings back the default", () => {
+  const rename = (name: string): Action => ({ type: "renameColor", style: "other", color: "primary", name });
+  const renamed = run(start, rename(" Ink "));
+  assert.deepEqual(renamed.styles.other, { ...other, colorNames: { primary: "Ink" } });
+  assert.equal(run(renamed, rename("x".repeat(61))), renamed);
+  assert.deepEqual(run(renamed, rename(" ")).styles.other, other);
+  assertSavable(renamed);
+});
+
+test("the active style cannot be deleted", () => {
   const remove: Action = { type: "deleteStyle", style: "other" };
-  const inDraft = run(start, { type: "override", part: "", override: { style: "other" } });
-  assert.equal(run(inDraft, remove), inDraft);
   const inToolbar = run(start, { type: "activeStyle", style: "other" });
   assert.equal(run(inToolbar, remove), inToolbar);
   assert.deepEqual(Object.keys(run(start, remove).styles), ["warm-neutral"]);
@@ -217,8 +192,8 @@ test("a style in use cannot be deleted", () => {
 
 test("what no longer exists falls back, and the rest is kept", () => {
   const drafts = {
-    card: { variant: "gone", settings: { padding: "lg", gone: 1 }, overrides: { "": { style: "gone" } } },
-    gone: { variant: "x", settings: {}, overrides: {} },
+    card: { variant: "gone", settings: { padding: "lg", gone: 1 } },
+    gone: { variant: "x", settings: {} },
   };
   const workspace: Workspace = {
     ...start.workspace,
@@ -250,7 +225,7 @@ test("what no longer exists falls back, and the rest is kept", () => {
   const card = previewState(loaded, loaded.workspace.previews[1])!;
   assert.equal(card.variant, "stacked");
   assert.deepEqual(card.settings, { padding: "lg" });
-  assert.equal(card.vars[""]["--pg-primary"], warmNeutral.colors.primary.dark);
+  assert.equal(card.vars["--pg-primary"], warmNeutral.colors.primary.dark);
 });
 
 test("a workspace with nothing to repair stays the same object, also with no components", () => {
@@ -259,7 +234,7 @@ test("a workspace with nothing to repair stays the same object, also with no com
 });
 
 test("system mode follows the computer, also after files are read again", () => {
-  const primary = (state: EditorState) => [shown(state).mode, shown(state).vars[""]["--pg-primary"]];
+  const primary = (state: EditorState) => [shown(state).mode, shown(state).vars["--pg-primary"]];
   const { light, dark } = warmNeutral.colors.primary;
   const system = run(start, { type: "mode", mode: "system" });
   assert.deepEqual(primary(system), ["light", light]);
