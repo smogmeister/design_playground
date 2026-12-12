@@ -5,3 +5,5 @@ next-env.d.ts
 workspace*.json
 *.tmp
 .env*
+# Project docs and agent rules stay on this computer. A component's docs.md is part of the app and is tracked.
+/*.md
