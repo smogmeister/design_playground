@@ -39,12 +39,14 @@ export default function Card({
   return (
     // The border only shows in Windows high contrast mode, where the fill disappears.
     <div className={`flex w-full gap-6 border border-transparent bg-surface ${layout.card} ${paddings[padding]} ${radii[radius]}`}>
-      <div className={`flex flex-col gap-2 ${layout.text}`}>
-        {title && (
-          <h3 className="font-heading text-lg font-title text-balance wrap-break-word text-foreground">{title}</h3>
-        )}
-        {text && <p className="max-w-prose font-body text-base text-pretty wrap-break-word text-muted">{text}</p>}
-      </div>
+      {(title || text) && (
+        <div className={`flex flex-col gap-2 ${layout.text}`}>
+          {title && (
+            <h3 className="font-heading text-lg font-title text-balance wrap-break-word text-foreground">{title}</h3>
+          )}
+          {text && <p className="max-w-prose font-body text-base text-pretty wrap-break-word text-muted">{text}</p>}
+        </div>
+      )}
       {buttonLabel && (
         <Part name="action">
           <Button label={buttonLabel} onClick={onAction} />
