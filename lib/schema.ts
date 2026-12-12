@@ -51,11 +51,12 @@ export type ColorToken = (typeof colorTokens)[number];
 
 /**
  * The fonts a style can use. next/font makes up its own family names, so app/(preview)/fonts.ts
- * has to load each font with the variable named in `css`.
+ * has to load each font with the variable named in `css`, set on <html>. The fallback sits inside
+ * var(), because a missing variable would otherwise make the whole value invalid.
  */
 export const fonts = {
-  "hanken-grotesk": { name: "Hanken Grotesk", css: "var(--pg-face-hanken-grotesk), system-ui, sans-serif" },
-  "source-serif-4": { name: "Source Serif 4", css: "var(--pg-face-source-serif-4), serif" },
+  "hanken-grotesk": { name: "Hanken Grotesk", css: "var(--pg-face-hanken-grotesk, system-ui), sans-serif" },
+  "source-serif-4": { name: "Source Serif 4", css: "var(--pg-face-source-serif-4, serif), serif" },
   system: { name: "System", css: "system-ui, sans-serif" },
 } as const;
 export type FontId = keyof typeof fonts;

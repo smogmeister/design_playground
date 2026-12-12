@@ -18,7 +18,7 @@ test("with no override, the active style sets every variable", () => {
   assert.equal(Object.keys(vars[""]).length, 16);
   assert.equal(vars[""]["--pg-primary"], active.colors.primary.light);
   assert.equal(vars[""]["--pg-on-primary"], active.colors["on-primary"].light);
-  assert.equal(vars[""]["--pg-font-heading"], "var(--pg-face-hanken-grotesk), system-ui, sans-serif");
+  assert.equal(vars[""]["--pg-font-heading"], "var(--pg-face-hanken-grotesk, system-ui), sans-serif");
   assert.equal(vars[""]["--pg-base"], "1rem");
   assert.equal(vars[""]["--pg-scale"], "1.25");
   assert.equal(vars[""]["--pg-heading-weight"], "500");
@@ -31,7 +31,7 @@ test("another style beats the active one, and single values beat both", () => {
   assert.equal(vars["--pg-primary"], "#333333", "single value");
   assert.equal(vars["--pg-scale"], "1.2", "single value");
   assert.equal(vars["--pg-accent"], "#222222", "other style");
-  assert.equal(vars["--pg-font-heading"], "var(--pg-face-source-serif-4), serif", "other style");
+  assert.equal(vars["--pg-font-heading"], "var(--pg-face-source-serif-4, serif), serif", "other style");
   assert.equal(vars["--pg-muted"], active.colors.muted.light, "same in both styles");
 });
 
