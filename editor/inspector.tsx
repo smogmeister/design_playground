@@ -2,9 +2,9 @@ import { Layout, LayoutContent, LayoutHeader } from "@astryxdesign/core/Layout";
 import { Tab, TabList } from "@astryxdesign/core/TabList";
 import { useState } from "react";
 import { own } from "../lib/schema";
-import type { EditorProps, Sources } from "./editor";
+import type { EditorProps } from "./editor";
 import { ControlsTab } from "./tabs/controls";
-import { DocsTab } from "./tabs/docs";
+import { DocsTab, type Sources } from "./tabs/docs";
 import { SpecsTab } from "./tabs/specs";
 
 const PANEL = "inspector-panel";

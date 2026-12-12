@@ -12,16 +12,13 @@ import { SaveMessages } from "./save-messages";
 import { Sidebar } from "./sidebar";
 import { emptyState, reducer, type Action, type EditorState } from "./store";
 import { StylesModal } from "./styles-modal";
+import type { Sources } from "./tabs/docs";
 import { Toolbar } from "./toolbar";
 import { CompareView } from "./views/compare";
 import { FocusView } from "./views/focus";
 import { GridView } from "./views/grid";
 
 export type EditorProps = { state: EditorState; dispatch: Dispatch<Action> };
-
-/** What page.tsx reads from a component's folder for the Docs and Specs tabs. */
-export type ComponentSource = { docs: string | null; code: string; uses: string[] };
-export type Sources = Record<string, ComponentSource>;
 
 const views = { focus: FocusView, compare: CompareView, grid: GridView };
 
