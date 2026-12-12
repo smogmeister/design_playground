@@ -135,11 +135,14 @@ type CheckedInputProps = Omit<TextInputProps, "onChange" | "status"> & {
 /** Saves every valid value while you type. Anything else goes back to the last valid one when you leave the field. */
 export function CheckedInput({ value, parse, error, onChange, ...props }: CheckedInputProps) {
   const [text, setText] = useState<string | null>(null);
-  const isWrong = text !== null && parse(text) === undefined;
+  const parsed = text === null ? value : parse(text);
+  const isWrong = parsed === undefined;
+  // A value that changed in the meantime, for example on disk, wins over what was typed.
+  const isCurrent = isWrong || parsed === value;
   return (
     <TextInput
       {...props}
-      value={text ?? value}
+      value={isCurrent && text !== null ? text : value}
       status={isWrong ? { type: "error", message: error } : undefined}
       statusVariant="tooltip"
       onChange={(text) => {

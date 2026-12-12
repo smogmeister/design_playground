@@ -65,7 +65,13 @@ export function Editor({ files, sources = {} }: { files: StoredFiles; sources?: 
           </Card>
         </HStack>
       </VStack>
-      <StylesModal state={state} dispatch={dispatch} isOpen={areStylesOpen} onOpenChange={setAreStylesOpen} />
+      <StylesModal
+        state={state}
+        dispatch={dispatch}
+        saves={saves}
+        isOpen={areStylesOpen}
+        onOpenChange={setAreStylesOpen}
+      />
     </Theme>
   );
 }

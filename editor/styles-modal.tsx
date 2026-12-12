@@ -10,24 +10,32 @@ import { Heading, Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { nameSchema, own, styleUses, toId, type Group, type StyleUse } from "../lib/schema";
+import type { Saves } from "./autosave";
 import type { EditorProps } from "./editor";
 import { PreviewFrame } from "./preview-frame";
+import { SaveMessages } from "./save-messages";
 import { previewState, type EditorState } from "./store";
 import { CheckedInput, ColorFields, TypeFields } from "./style-fields";
 
-type Props = EditorProps & { isOpen: boolean; onOpenChange: (isOpen: boolean) => void };
+type Props = EditorProps & { saves: Saves; isOpen: boolean; onOpenChange: (isOpen: boolean) => void };
 
 const HEIGHT = "85dvh";
 const NAME_ERROR = "Use 1 to 60 characters";
 const parseName = (text: string) => nameSchema.safeParse(text).data;
 
 /** Every change applies at once and is saved by itself. */
-export function StylesModal({ state, dispatch, isOpen, onOpenChange }: Props) {
+export function StylesModal({ state, dispatch, saves, isOpen, onOpenChange }: Props) {
   return (
     <Dialog isOpen={isOpen} onOpenChange={onOpenChange} width="min(1360px, 95vw)" maxHeight={HEIGHT}>
       <VStack height={HEIGHT}>
         <Layout
-          header={<DialogHeader title="Styles" hasDivider onOpenChange={onOpenChange} />}
+          header={
+            <>
+              <DialogHeader title="Styles" hasDivider onOpenChange={onOpenChange} />
+              {/* Also here, because the ones under the toolbar can't be seen or reached while this is open. */}
+              {isOpen && <SaveMessages saves={saves} />}
+            </>
+          }
           // Starts again each time it opens, with the active style.
           content={isOpen && <StyleEditor state={state} dispatch={dispatch} />}
         />
