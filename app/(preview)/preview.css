@@ -1,0 +1,4 @@
+/* source(none) stops Tailwind from scanning the JSON files, so a save never recompiles the CSS. */
+@import "tailwindcss" source(none);
+@source "../../components/**/*.tsx";
+@source "./**/*.tsx";
