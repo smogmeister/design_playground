@@ -12,7 +12,7 @@ import type { Setup, Style, Workspace } from "./schema";
 
 const warmNeutral: Style = JSON.parse(fs.readFileSync(new URL("../styles/warm-neutral.json", import.meta.url), "utf8"));
 const workspace: Workspace = emptyState.workspace;
-const setup: Setup = { variant: "default", settings: {}, overrides: {} };
+const setup: Setup = { variant: "default", settings: {} };
 const missing = { data: null, fingerprint: null };
 
 // The module works in the current folder, so every test gets its own empty one.
@@ -122,27 +122,13 @@ test("a style is deleted only from its current version", () => {
   assert.deepEqual(deleteStyle("plain", { base }), { status: 404, body: { error: "unknown" } });
 });
 
-test("a style used by the toolbar, a draft or a look is not deleted", () => {
+test("the active style is not deleted", () => {
   const base = fingerprintOf(saveStyle("plain", { base: null, data: warmNeutral }));
-  const used: Setup = { ...setup, overrides: { "": { style: "plain" } } };
-  const looks = fingerprintOf(saveLooks("button", { base: null, data: { quiet: { name: "Quiet", ...used } } }));
-  const preview = { component: "button", look: null, state: "default", drafts: { button: used } };
-  fingerprintOf(saveWorkspace({ base: null, data: { ...workspace, activeStyle: "plain", previews: [preview] } }));
-  assert.deepEqual(deleteStyle("plain", { base }), {
-    status: 409,
-    body: {
-      error: "in-use",
-      usedBy: [
-        { where: "toolbar" },
-        { where: "look", component: "button", look: "quiet" },
-        { where: "draft", component: "button", look: null, preview: 0 },
-      ],
-    },
-  });
+  fingerprintOf(saveWorkspace({ base: null, data: { ...workspace, activeStyle: "plain" } }));
+  assert.deepEqual(deleteStyle("plain", { base }), { status: 409, body: { error: "in-use" } });
   assert.ok(fs.existsSync("styles/plain.json"));
 
   fs.rmSync("workspace.json");
-  fingerprintOf(saveLooks("button", { base: looks, data: {} }));
   assert.equal(deleteStyle("plain", { base }).status, 200);
 });
 
@@ -167,15 +153,6 @@ test("a broken style or looks file is named and never overwritten", () => {
   assert.equal(deleteStyle("broken", { base: null }).status, 400);
   assert.equal(saveLooks("button", { base: null, data: {} }).status, 400);
   assert.deepEqual(snapshot(), before);
-});
-
-test("no style is deleted while a broken looks file might use it", () => {
-  const base = fingerprintOf(saveStyle("plain", { base: null, data: warmNeutral }));
-  fs.writeFileSync("components/button/looks.json", "{ oops");
-  const answer = deleteStyle("plain", { base });
-  assert.equal(answer.status, 400);
-  assert.match((answer.body as { message: string }).message, /components\/button\/looks\.json/);
-  assert.ok(fs.existsSync("styles/plain.json"));
 });
 
 test("a broken workspace is moved aside, and saving starts fresh", () => {

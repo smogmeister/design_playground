@@ -1,12 +1,14 @@
 import { Button } from "@astryxdesign/core/Button";
 import { FormLayout } from "@astryxdesign/core/FormLayout";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
+import { Section } from "@astryxdesign/core/Section";
 import { Heading } from "@astryxdesign/core/Text";
-import { useRef, type ReactNode } from "react";
+import { useRef } from "react";
 import { ChoiceField, SettingField } from "../controls/fields";
 import { label } from "../controls/label";
 import type { EditorProps } from "../editor";
 import { hasDraft, previewState } from "../store";
+import { PanelSection } from "./section";
 
 const sections = ["layout", "appearance", "content"] as const;
 
@@ -26,19 +28,21 @@ export function ControlsTab({ state, dispatch }: EditorProps) {
 
   return (
     // The key drops a half-typed number when another preview, component or look is shown.
-    <VStack key={`${selected}:${preview.component}:${preview.look}`} gap={6} paddingBlockStart={4}>
-      <HStack hAlign="between" vAlign="center" gap={2} minHeight={32}>
-        <Heading ref={heading} level={2} tabIndex={-1}>
-          {name}
-        </Heading>
-        {hasDraft(preview) && (
-          <Button label="Reset changes" variant="ghost" size="sm" className="shrink-0" onClick={reset} />
-        )}
-      </HStack>
+    <VStack key={`${selected}:${preview.component}:${preview.look}`}>
+      <Section variant="transparent" padding={4} paddingBlock={3}>
+        <HStack hAlign="between" vAlign="center" gap={2} minHeight={32}>
+          <Heading ref={heading} level={2} tabIndex={-1}>
+            {name}
+          </Heading>
+          {hasDraft(preview) && (
+            <Button label="Reset changes" variant="ghost" size="sm" className="shrink-0" onClick={reset} />
+          )}
+        </HStack>
+      </Section>
 
       {/* Saved looks go here in step 13. */}
       {variants.length > 1 && (
-        <ControlSection name="variant">
+        <PanelSection title="Variant">
           <ChoiceField
             name="variant"
             isLabelHidden
@@ -46,15 +50,15 @@ export function ControlsTab({ state, dispatch }: EditorProps) {
             value={shown.variant}
             onChange={(variant) => dispatch({ type: "variant", variant })}
           />
-        </ControlSection>
+        </PanelSection>
       )}
 
       {sections.map((section) => {
         const fields = Object.entries(settings).filter(([, setting]) => setting.section === section);
         if (fields.length === 0) return null;
         return (
-          <ControlSection key={section} name={section}>
-            <FormLayout>
+          <PanelSection key={section} title={label(section)}>
+            <FormLayout direction="horizontal-labels" className="grid-cols-[--spacing(24)_1fr]">
               {fields.map(([name, setting]) => (
                 <SettingField
                   key={name}
@@ -65,12 +69,12 @@ export function ControlsTab({ state, dispatch }: EditorProps) {
                 />
               ))}
             </FormLayout>
-          </ControlSection>
+          </PanelSection>
         );
       })}
 
       {states.length > 1 && (
-        <ControlSection name="state">
+        <PanelSection title="State">
           <ChoiceField
             name="state"
             isLabelHidden
@@ -78,20 +82,8 @@ export function ControlsTab({ state, dispatch }: EditorProps) {
             value={shown.state}
             onChange={(state) => dispatch({ type: "state", state })}
           />
-        </ControlSection>
+        </PanelSection>
       )}
-      {/* Style overrides go here in step 12. */}
-    </VStack>
-  );
-}
-
-function ControlSection({ name, children }: { name: string; children: ReactNode }) {
-  return (
-    <VStack gap={2}>
-      <Heading level={4} accessibilityLevel={3}>
-        {label(name)}
-      </Heading>
-      {children}
     </VStack>
   );
 }

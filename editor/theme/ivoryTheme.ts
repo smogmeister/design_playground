@@ -93,7 +93,8 @@ export const ivoryTheme = defineTheme({
 
     "--color-shadow": [`${light.ink}1a`, "#0000004d"],
     "--shadow-low": `0 2px 4px ${shadow("0d")}, 0 4px 8px ${shadow("1a")}`,
-    "--shadow-med": `0 2px 4px ${shadow("0d")}, 0 4px 12px ${shadow("1a")}`,
+    // Black in dark mode: the shared shadow color is lighter than the page there.
+    "--shadow-med": `0 2px 4px light-dark(${light.ink}0d, #00000026), 0 4px 16px light-dark(${light.ink}1f, #00000040)`,
     "--shadow-high": `0 4px 6px ${shadow("1a")}, 0 12px 24px ${shadow("26")}`,
     "--shadow-inset-hover": `inset 0 0 0 2px ${shadow("30")}`,
     "--shadow-inset-selected": `inset 0 0 0 2px ${shadow("50")}`,
@@ -103,6 +104,8 @@ export const ivoryTheme = defineTheme({
   },
   components: {
     card: {
+      // The shadow sets the panels apart. Transparent, not removed: forced-colors mode draws the border and drops the shadow.
+      "variant:default": { borderColor: "transparent" },
       "variant:muted": onTint,
       "variant:blue": onTint,
       "variant:cyan": onTint,

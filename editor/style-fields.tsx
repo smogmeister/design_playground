@@ -2,10 +2,22 @@ import { FormLayout } from "@astryxdesign/core/FormLayout";
 import { HStack } from "@astryxdesign/core/Layout";
 import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { Selector } from "@astryxdesign/core/Selector";
-import { Table } from "@astryxdesign/core/Table";
+import { pixel, proportional, Table } from "@astryxdesign/core/Table";
+import { Text } from "@astryxdesign/core/Text";
 import { TextInput, type TextInputProps } from "@astryxdesign/core/TextInput";
 import { useState } from "react";
-import { colorTokens, fontIds, fonts, typeLimits, type ColorToken, type FontId, type Mode, type Style, type StyleValues } from "../lib/schema";
+import {
+  colorTokens,
+  fontIds,
+  fonts,
+  nameSchema,
+  typeLimits,
+  type ColorToken,
+  type FontId,
+  type Mode,
+  type Style,
+  type StyleValues,
+} from "../lib/schema";
 
 const colorNames: Record<ColorToken, string> = {
   background: "Background",
@@ -23,12 +35,22 @@ const colorNames: Record<ColorToken, string> = {
 const colorRows = colorTokens.map((token) => ({ token }));
 
 /** `onChange` gets only what changed, also when that is one mode of a colour. */
-type FieldsProps<T> = { values: T; onChange: (values: StyleValues) => void };
+type FieldsProps<T> = {
+  values: T;
+  onChange: (values: StyleValues) => void;
+};
 
-export function ColorFields({ values, onChange }: FieldsProps<Style["colors"]>) {
+type ColorFieldsProps = FieldsProps<Style["colors"]> & {
+  names?: Style["colorNames"];
+  /** Gets a blank name when the default one is back. */
+  onRename?: (color: ColorToken, name: string) => void;
+};
+
+export function ColorFields({ values, names, onChange, onRename }: ColorFieldsProps) {
+  const nameOf = (token: ColorToken) => names?.[token] ?? colorNames[token];
   const cell = (token: ColorToken, mode: Mode) => (
     <ColorField
-      label={`${colorNames[token]}, ${mode}`}
+      label={`${nameOf(token)}, ${mode}`}
       value={values[token][mode]}
       onChange={(color) => onChange({ colors: { [token]: { [mode]: color } } })}
     />
@@ -39,9 +61,28 @@ export function ColorFields({ values, onChange }: FieldsProps<Style["colors"]>) 
       idKey="token"
       density="compact"
       columns={[
-        { key: "token", header: "Colour", renderCell: ({ token }) => colorNames[token] },
-        { key: "light", header: "Light", renderCell: ({ token }) => cell(token, "light") },
-        { key: "dark", header: "Dark", renderCell: ({ token }) => cell(token, "dark") },
+        {
+          key: "name",
+          header: "Name",
+          width: proportional(1),
+          renderCell: ({ token }) => (
+            <CheckedInput
+              label={`Name of ${token}`}
+              isLabelHidden
+              size="sm"
+              width="100%"
+              value={nameOf(token)}
+              // Empty brings back the default name.
+              parse={(text) => (text.trim() === "" ? colorNames[token] : nameSchema.safeParse(text).data)}
+              error="Use up to 60 characters"
+              onChange={(name) => onRename?.(token, name === colorNames[token] ? "" : name)}
+            />
+          ),
+        },
+        // What the code calls it, also after renaming.
+        { key: "token", header: "Token", width: pixel(112), renderCell: ({ token }) => <Text type="supporting">{token}</Text> },
+        { key: "light", header: "Light", width: pixel(148), renderCell: ({ token }) => cell(token, "light") },
+        { key: "dark", header: "Dark", width: pixel(148), renderCell: ({ token }) => cell(token, "dark") },
       ]}
     />
   );

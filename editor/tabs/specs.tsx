@@ -1,10 +1,12 @@
 import { Code } from "@astryxdesign/core/CodeBlock";
-import { VStack } from "@astryxdesign/core/Layout";
+import { HStack, VStack } from "@astryxdesign/core/Layout";
+import { MetadataList, MetadataListItem } from "@astryxdesign/core/MetadataList";
+import { Section } from "@astryxdesign/core/Section";
 import { Table } from "@astryxdesign/core/Table";
 import { Heading, Text } from "@astryxdesign/core/Text";
-import type { ReactNode } from "react";
 import { own, type Setting } from "../../lib/schema";
 import { SourceCode, usedNames, type AboutProps } from "./docs";
+import { PanelSection } from "./section";
 
 /** Generated from settings.ts and the code, with the names the code uses. */
 export function SpecsTab({ state, component, source }: AboutProps) {
@@ -16,47 +18,62 @@ export function SpecsTab({ state, component, source }: AboutProps) {
     options: options(setting),
     default: String(setting.default) || "Empty",
   }));
-  const parts = Object.entries(specs.parts).map(([part, id]) => `${part} (${usedNames(state, [id])})`);
 
   return (
-    <VStack gap={6} paddingBlockStart={4}>
-      <Heading level={2}>{specs.name}</Heading>
-      <Spec title="Variants">{specs.variants.join(", ")}</Spec>
-      <Spec title="Settings">
+    <VStack>
+      <Section variant="transparent" padding={4}>
+        <VStack gap={3}>
+          <Heading level={2}>{specs.name}</Heading>
+          <MetadataList label={{ width: 72 }}>
+            <MetadataListItem label="Variants">
+              <Names names={specs.variants} />
+            </MetadataListItem>
+            <MetadataListItem label="States">
+              <Names names={specs.states} />
+            </MetadataListItem>
+            <MetadataListItem label="Uses">{source ? usedNames(state, source.uses) : "Reload the page to see this."}</MetadataListItem>
+          </MetadataList>
+        </VStack>
+      </Section>
+      <PanelSection title="Settings">
         <Table
           data={settings}
           idKey="name"
           density="compact"
           verticalAlign="top"
           columns={[
-            { key: "name", header: "Name", renderCell: ({ name }) => <Code>{name}</Code> },
-            { key: "options", header: "Options" },
+            {
+              key: "name",
+              header: "Name and options",
+              renderCell: ({ name, options }) => (
+                <VStack gap={1} hAlign="start">
+                  <Code>{name}</Code>
+                  <Text type="supporting">{options}</Text>
+                </VStack>
+              ),
+            },
             { key: "default", header: "Default" },
           ]}
         />
-      </Spec>
-      <Spec title="States">{specs.states.join(", ")}</Spec>
-      <Spec title="Parts">{parts.join(", ") || "None"}</Spec>
-      <Spec title="Uses">{source ? usedNames(state, source.uses) : "Reload the page to see this."}</Spec>
-      <Spec title="Code">
+      </PanelSection>
+      <PanelSection title="Code">
         {source?.code ? (
-          <SourceCode code={source.code} language="tsx" title="index.tsx" />
+          <SourceCode code={source.code} language="tsx" title="index.tsx" hasCopyButton />
         ) : (
           <Text>{source ? "index.tsx is missing or can't be read." : "Reload the page to see this."}</Text>
         )}
-      </Spec>
+      </PanelSection>
     </VStack>
   );
 }
 
-function Spec({ title, children }: { title: string; children: ReactNode }) {
+function Names({ names }: { names: string[] }) {
   return (
-    <VStack gap={2}>
-      <Heading level={4} accessibilityLevel={3}>
-        {title}
-      </Heading>
-      {typeof children === "string" ? <Text>{children}</Text> : children}
-    </VStack>
+    <HStack gap={1} wrap="wrap">
+      {names.map((name) => (
+        <Code key={name}>{name}</Code>
+      ))}
+    </HStack>
   );
 }
 

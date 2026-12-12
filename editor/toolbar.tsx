@@ -1,3 +1,4 @@
+import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import {
   DropdownMenu,
@@ -12,6 +13,7 @@ import { HStack } from "@astryxdesign/core/Layout";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { Selector } from "@astryxdesign/core/Selector";
 import { VisuallyHidden } from "@astryxdesign/core/VisuallyHidden";
+import type { Ref } from "react";
 import { own, type Workspace } from "../lib/schema";
 import type { EditorProps } from "./editor";
 import { MoonIcon, SunIcon, SystemIcon } from "./icons";
@@ -24,8 +26,10 @@ const modes = {
   system: { name: "System", icon: SystemIcon, next: "light" },
 } as const;
 
-export function Toolbar({ state, dispatch, onOpenStyles }: EditorProps & { onOpenStyles: () => void }) {
-  const { view, activeStyle, mode, width, zoom } = state.workspace;
+type Props = EditorProps & { onOpenStyles: () => void; onHide: () => void; hideButton: Ref<HTMLButtonElement> };
+
+export function Toolbar({ state, dispatch, onOpenStyles, onHide, hideButton }: Props) {
+  const { view, activeStyle, mode, zoom } = state.workspace;
   // The file may hold a zoom between the steps.
   const zooms = [...new Set([...zoomSteps, zoom])].sort((a, b) => a - b);
   const styleName = own(state.styles, activeStyle)?.name ?? "No style";
@@ -36,24 +40,24 @@ export function Toolbar({ state, dispatch, onOpenStyles }: EditorProps & { onOpe
     <Card padding={2} elevation="med">
       <VisuallyHidden as="h1">Design Playground</VisuallyHidden>
       <HStack gap={3} vAlign="center" hAlign="between" wrap="wrap">
-        <SegmentedControl
-          label="View"
-          value={view}
-          onChange={(view) => dispatch({ type: "view", view: view as Workspace["view"] })}
-        >
-          <SegmentedControlItem value="focus" label="Focus" />
-          <SegmentedControlItem value="compare" label="Compare" />
-          <SegmentedControlItem value="grid" label="Grid" />
-        </SegmentedControl>
+        <HStack gap={2} vAlign="center">
+          <Button ref={hideButton} label="Hide UI" width={80} onClick={onHide} />
+          <IconButton
+            label={modeLabel}
+            tooltip={modeLabel}
+            icon={<Icon icon={icon} />}
+            onClick={() => dispatch({ type: "mode", mode: next })}
+          />
+        </HStack>
         <HStack gap={2} vAlign="center" wrap="wrap">
           <SegmentedControl
-            label="Preview width"
-            value={width}
-            onChange={(width) => dispatch({ type: "width", width: width as Workspace["width"] })}
+            label="View"
+            value={view}
+            onChange={(view) => dispatch({ type: "view", view: view as Workspace["view"] })}
           >
-            <SegmentedControlItem value="phone" label="Phone" />
-            <SegmentedControlItem value="tablet" label="Tablet" />
-            <SegmentedControlItem value="full" label="Full" />
+            <SegmentedControlItem value="focus" label="Focus" />
+            <SegmentedControlItem value="compare" label="Compare" />
+            <SegmentedControlItem value="grid" label="Grid" />
           </SegmentedControl>
           <Selector
             label="Zoom"
@@ -62,12 +66,6 @@ export function Toolbar({ state, dispatch, onOpenStyles }: EditorProps & { onOpe
             value={String(zoom)}
             options={zooms.map((zoom) => ({ value: String(zoom), label: `${Math.round(zoom * 100)}%` }))}
             onChange={(zoom) => dispatch({ type: "zoom", zoom: Number(zoom) })}
-          />
-          <IconButton
-            label={modeLabel}
-            tooltip={modeLabel}
-            icon={<Icon icon={icon} />}
-            onClick={() => dispatch({ type: "mode", mode: next })}
           />
         </HStack>
         <DropdownMenu button={{ label: `Active style: ${styleName}`, children: styleName }} alignment="end" menuWidth={200}>

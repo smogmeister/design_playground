@@ -34,7 +34,17 @@ export function SettingField({ name, setting, value, onChange }: SettingProps) {
     case "select":
       return <ChoiceField name={name} options={setting.options} value={value as string} onChange={onChange} />;
     case "toggle":
-      return <Switch label={label(name)} value={value as boolean} onChange={(value) => onChange(value)} />;
+      return (
+        // One element, so without the span it would sit in the label column.
+        <Switch
+          label={label(name)}
+          labelPosition="start"
+          labelSpacing="spread"
+          className="col-span-full"
+          value={value as boolean}
+          onChange={(value) => onChange(value)}
+        />
+      );
     case "number":
       return (
         <NumberInput

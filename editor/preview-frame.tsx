@@ -1,22 +1,21 @@
 import { VStack } from "@astryxdesign/core/Layout";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import type { PreviewState, ToEditor, ToPreview, Workspace } from "../lib/schema";
+import type { PreviewState, ToEditor, ToPreview } from "../lib/schema";
 
-// "full" is the width of the nearest size container, which is the frame's own outer box.
-const widths: Record<Workspace["width"], string> = { phone: "390px", tablet: "768px", full: "100cqw" };
+// The size of the nearest size container, which is the frame's own outer box.
+const size = { width: "100cqw", height: "100cqh" };
 
 type Props = {
   title: string;
   state: PreviewState;
-  width: Workspace["width"];
   zoom: number;
   /** The preview was clicked or focused. */
   onSelect?: () => void;
   loading?: "lazy";
 };
 
-/** One preview in an iframe. It fills its parent, and scrolls when the preview is larger. */
-export function PreviewFrame({ title, state, width, zoom, onSelect, loading }: Props) {
+/** One preview in an iframe, see-through around the component. It fills its parent, and scrolls when the preview is larger. */
+export function PreviewFrame({ title, state, zoom, onSelect, loading }: Props) {
   const frame = useRef<HTMLIFrameElement>(null);
   const scroller = useRef<HTMLElement>(null);
   const [isListening, setIsListening] = useState(false);
@@ -46,15 +45,14 @@ export function PreviewFrame({ title, state, width, zoom, onSelect, loading }: P
   useEffect(() => {
     const box = scroller.current;
     box?.scrollTo((box.scrollWidth - box.clientWidth) / 2, (box.scrollHeight - box.clientHeight) / 2);
-  }, [width, zoom]);
+  }, [zoom]);
 
   // Inline styles, because the sizes are calculated. The width is the iframe's own, so real breakpoints
   // apply, and zoom only scales the result. The size container sits outside the scrolling box, so a
   // scrollbar that comes with zooming in doesn't change the width.
-  const size = { width: widths[width], height: "100cqh" };
   return (
     <VStack className="size-full" style={{ containerType: "size" }}>
-      <VStack ref={scroller} className="size-full overflow-auto bg-muted">
+      <VStack ref={scroller} className="size-full overflow-auto">
         <VStack
           className="m-auto shrink-0 overflow-hidden"
           style={{ width: `calc(${size.width} * ${zoom})`, height: `calc(${size.height} * ${zoom})` }}

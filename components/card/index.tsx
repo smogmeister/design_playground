@@ -1,5 +1,4 @@
 import type { MouseEventHandler } from "react";
-import { Part } from "../../lib/part";
 import Button from "../button";
 
 const layouts = {
@@ -47,11 +46,7 @@ export default function Card({
           {text && <p className="max-w-prose font-body text-base text-pretty wrap-break-word text-muted">{text}</p>}
         </div>
       )}
-      {buttonLabel && (
-        <Part name="action">
-          <Button label={buttonLabel} onClick={onAction} />
-        </Part>
-      )}
+      {buttonLabel && <Button label={buttonLabel} onClick={onAction} />}
     </div>
   );
 }

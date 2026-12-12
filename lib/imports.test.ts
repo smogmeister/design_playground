@@ -7,7 +7,7 @@ import {
   Button,
 } from "../button";
 import { Again } from "../button/index";
-import { Part } from "../../lib/part";
+import { contrast } from "../../lib/contrast";
 import { Badge } from "../../components/badge";
 import { Helper } from "./helper";
 import { useState } from "react";
@@ -26,7 +26,7 @@ test("finds every imported path, but not comments or strings", () => {
   assert.deepEqual(importedPaths(source), [
     "../button",
     "../button/index",
-    "../../lib/part",
+    "../../lib/contrast",
     "../../components/badge",
     "./helper",
     "react",

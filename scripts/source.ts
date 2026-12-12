@@ -52,9 +52,9 @@ export function hardCoded(file: string, source: string): Found[] {
 export function usedColours(file: string, source: string) {
   return readPieces(file, source).flatMap(({ text, line }) =>
     text.split(/\s+/).flatMap((word) => {
-      const { variants, name } = splitClass(word);
-      const [, kind, token, opacity] = name.match(tokenClass) ?? [];
-      return token ? { line, token, word, isText: kind !== "bg", isFill: kind === "bg" && !variants && !opacity } : [];
+      const name = className(word);
+      const [, kind, token] = name.match(tokenClass) ?? [];
+      return token ? { line, token, word, isText: kind !== "bg" } : [];
     }),
   );
 }
@@ -75,7 +75,7 @@ function valueProblem(text: string, property = ""): string | undefined {
 }
 
 function classProblem(word: string): string | undefined {
-  const { name } = splitClass(word);
+  const name = className(word);
   const [, property, value] = name.match(/^\[([\w-]+):(.+)\]$/) ?? [];
   if (property) return valueProblem(value.replaceAll("_", " "), property);
   if (fontClass.test(name)) return `hard-codes a font with "${word}". Use font-heading or font-body`;
@@ -90,8 +90,8 @@ function hasNamedColour(value: string) {
   return value.toLowerCase().split(/[\s,()_/]+/).some((word) => namedColours.has(word));
 }
 
-/** "md:hover:bg-primary/90!" is the variants "md:hover:" and the name "bg-primary/90". */
-function splitClass(word: string) {
+/** "bg-primary/90" in "md:hover:bg-primary/90!". */
+function className(word: string) {
   let depth = 0;
   let start = 0;
   for (let i = 0; i < word.length; i++) {
@@ -99,7 +99,7 @@ function splitClass(word: string) {
     else if ("])".includes(word[i])) depth--;
     else if (word[i] === ":" && depth === 0) start = i + 1;
   }
-  return { variants: word.slice(0, start), name: word.slice(start).replace(/^!|!$/g, "") };
+  return word.slice(start).replace(/^!|!$/g, "");
 }
 
 function readPieces(file: string, source: string): Piece[] {

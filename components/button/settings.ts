@@ -16,7 +16,6 @@ export default {
     label: { section: "content", type: "text", default: "Save changes" },
   },
   states: ["default", "disabled", "loading"],
-  parts: {},
   pairs: [
     ["on-primary", "primary"],
     ["foreground", "background"],

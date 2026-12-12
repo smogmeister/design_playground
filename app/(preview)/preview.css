@@ -3,7 +3,7 @@
 @source "../../components/**/*.tsx";
 @source "./**/*.tsx";
 
-/* Keep `inline`. Each class then reads its variable at the element itself, so nested overrides work. */
+/* Keep `inline`. Each class then reads the preview's variables directly. */
 @theme inline {
   --color-*: initial;
   --color-background: var(--pg-background);

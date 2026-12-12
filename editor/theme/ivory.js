@@ -211,7 +211,7 @@ export const ivoryTheme = {
     "--radius-chat": "28px",
     "--radius-full": "9999px",
     "--shadow-low": "0 2px 4px light-dark(#1a18150d, #25221f0d), 0 4px 8px light-dark(#1a18151a, #25221f1a)",
-    "--shadow-med": "0 2px 4px light-dark(#1a18150d, #25221f0d), 0 4px 12px light-dark(#1a18151a, #25221f1a)",
+    "--shadow-med": "0 2px 4px light-dark(#1a18150d, #00000026), 0 4px 16px light-dark(#1a18151f, #00000040)",
     "--shadow-high": "0 4px 6px light-dark(#1a18151a, #25221f1a), 0 12px 24px light-dark(#1a181526, #25221f26)",
     "--shadow-inset-hover": "inset 0 0 0 2px light-dark(#1a181530, #25221f30)",
     "--shadow-inset-selected": "inset 0 0 0 2px light-dark(#1a181550, #25221f50)",
@@ -626,6 +626,9 @@ export const ivoryTheme = {
       },
       "variant:yellow": {
         "--color-text-secondary": "light-dark(#45423d, #eeebe5)"
+      },
+      "variant:default": {
+        "borderColor": "transparent"
       }
     },
     "section": {

@@ -24,12 +24,11 @@ const settings = (changes = {}) =>
     variants: ["default"],
     settings: { size: { section: "layout", type: "select", options: ["small", "large"], default: "small" } },
     states: ["default"],
-    parts: {},
     pairs: [["foreground", "background"]],
     ...changes,
   })};`;
 const look = (changes = {}) =>
-  JSON.stringify({ quiet: { name: "Quiet", variant: "default", settings: {}, overrides: {}, ...changes } });
+  JSON.stringify({ quiet: { name: "Quiet", variant: "default", settings: {}, ...changes } });
 const code = (className: string) => `export default () => <p className="${className}">Text</p>;`;
 
 type Files = Record<string, string | null>;
@@ -42,7 +41,7 @@ const badge: Files = {
 /** Holds a Badge, and fills its own background. */
 const panel: Files = {
   "components/panel/index.tsx": `import Badge from "../badge";\nexport default () => <div className="bg-surface"><Badge /></div>;`,
-  "components/panel/settings.ts": settings({ name: "Panel", group: "molecule", parts: { tag: "badge" }, pairs: [["foreground", "surface"]] }),
+  "components/panel/settings.ts": settings({ name: "Panel", group: "molecule", pairs: [["foreground", "surface"]] }),
   "components/panel/docs.md": "# Panel",
   "components/panel/looks.json": "{}",
 };
@@ -94,11 +93,6 @@ rule("settings can't be loaded", {
   message: /^components\/badge\/settings\.ts: can't be loaded.*broken/,
   fixed: { "components/badge/settings.ts": settings() },
 });
-rule("a part holds a component that doesn't exist", {
-  broken: { "components/badge/settings.ts": settings({ parts: { icon: "ikon" } }) },
-  message: /^components\/badge\/settings\.ts: the part "icon" holds "ikon"/,
-  fixed: { "components/badge/settings.ts": settings() },
-});
 rule("a folder name the app can't save to", {
   broken: Object.fromEntries(Object.entries(badge).map(([file, content]) => [file.replace("badge", "Big Badge"), content])),
   message: /^components\/Big Badge: the folder name/,
@@ -116,8 +110,6 @@ for (const [name, changes, message, fixed] of [
   ["a variant", { variant: "wide" }, /"Quiet" has the variant "wide".*Use one of: default\./, {}],
   ["a setting", { settings: { tone: "red" } }, /has the setting "tone".*Use one of: size\./, {}],
   ["a setting's value", { settings: { size: "huge" } }, /has "huge" for "size"/, { settings: { size: "large" } }],
-  ["a part", { overrides: { icon: {} } }, /overrides the part "icon"/, { overrides: { "": {} } }],
-  ["a style", { overrides: { "": { style: "ink" } } }, /uses the style "ink".*Use one of: plain\./, { overrides: { "": { style: "plain" } } }],
 ] as const) {
   rule(`a look with ${name} that doesn't exist`, {
     broken: { "components/badge/looks.json": look(changes) },
@@ -147,7 +139,7 @@ for (const source of [
 rule("a larger component, also from a deeper folder", {
   broken: { ...panel, "components/badge/icons/dot.tsx": `import Panel from "../../panel";` },
   message: /^components\/badge\/icons\/dot\.tsx: imports "panel", which is larger \(molecule\) than "badge" \(atom\)/,
-  fixed: { "components/panel/settings.ts": settings({ parts: { tag: "badge" }, pairs: [["foreground", "surface"]] }) },
+  fixed: { "components/panel/settings.ts": settings({ pairs: [["foreground", "surface"]] }) },
 });
 rule("its own font", {
   broken: { "components/badge/index.tsx": `import { Inter } from "next/font/google";` },
@@ -246,44 +238,6 @@ rule("a style with too little contrast, in one mode, for every component that ne
   broken: { ...panel, "styles/plain.json": style("Plain", { foreground: { light: "#777777", dark: "#ffffff" } }), "components/panel/settings.ts": settings({ name: "Panel", group: "molecule" }), "components/panel/index.tsx": code("") },
   message: /^styles\/plain\.json: `foreground` text on `background` is 4\.47:1 in light mode \(#777777 on #ffffff\), but needs 4\.5:1\..*Used by: Badge, Panel\.$/,
   fixed: { "styles/plain.json": style("Plain", { foreground: { light: "#767676", dark: "#ffffff" } }) },
-});
-
-const override = (token: string, light: string) => ({ values: { colors: { [token]: { light } } } });
-rule("a look with too little contrast, under every active style", {
-  broken: { "styles/ink.json": style("Ink"), "components/badge/looks.json": look({ overrides: { "": override("foreground", "#777777") } }) },
-  message: /^components\/badge\/looks\.json: the look "Quiet" has too little contrast: .*in light mode.*With the active style: Ink, Plain\.$/,
-  fixed: { "components/badge/looks.json": look({ overrides: { "": override("foreground", "#767676") } }) },
-});
-rule("a look that uses another style under a colour of its own", {
-  broken: {
-    "styles/ink.json": style("Ink", { background: { light: "#888888", dark: "#000000" } }),
-    "components/badge/looks.json": look({ overrides: { "": { style: "ink", ...override("foreground", "#444444") } } }),
-  },
-  message: /the look "Quiet".*#444444 on #888888/,
-  fixed: { "components/badge/looks.json": look({ overrides: { "": { style: "ink" } } }) },
-});
-
-const onSurface = settings({ pairs: [["foreground", "surface"]] });
-rule("a look whose override reaches a part", {
-  broken: {
-    ...panel,
-    "components/badge/settings.ts": settings({ pairs: [["accent", "surface"]] }),
-    "components/badge/index.tsx": code("text-accent"),
-    "components/panel/looks.json": look({ overrides: { "": override("accent", "#777777") } }),
-  },
-  message: /^components\/panel\/looks\.json: the look "Quiet", in the part "tag", has too little contrast: `accent` text on `surface`/,
-  fixed: { "components/panel/looks.json": look({ overrides: { "": override("accent", "#777777"), tag: override("accent", "#767676") } }) },
-});
-rule("a part's text is judged on its parent's background when it has none of its own", {
-  broken: {
-    ...panel,
-    "components/badge/settings.ts": onSurface,
-    "components/panel/looks.json": look({
-      overrides: { tag: { values: { colors: { foreground: { light: "#ffffff" }, surface: { light: "#000000" } } } } },
-    }),
-  },
-  message: /in the part "tag".*#ffffff on #ffffff/,
-  fixed: { "components/badge/index.tsx": code("bg-surface text-foreground") },
 });
 
 // The command

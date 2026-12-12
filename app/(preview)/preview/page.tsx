@@ -2,7 +2,6 @@
 
 import { Component, useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { PartContext } from "../../../lib/part";
 import type { PreviewState, ToEditor, ToPreview } from "../../../lib/schema";
 import { components } from "../../../lib/settings";
 
@@ -65,9 +64,7 @@ export default function PreviewPage() {
   const { Content, state } = shown;
   const content = (
     <ErrorBoundary attempt={shown}>
-      <PartContext value={{ vars: state.vars, path: "" }}>
-        <Content key={state.component} {...state.settings} variant={state.variant} state={state.state} />
-      </PartContext>
+      <Content key={state.component} {...state.settings} variant={state.variant} state={state.state} />
     </ErrorBoundary>
   );
   // An organism is a page section, so it gets the full width. Smaller components sit in the middle.
@@ -87,7 +84,7 @@ function applyWithoutTransitions(state: PreviewState, render: () => void) {
   root.toggleAttribute("data-applying", true);
   root.style.cssText = "";
   root.style.colorScheme = state.mode;
-  for (const [name, value] of Object.entries(state.vars[""] ?? {})) root.style.setProperty(name, value);
+  for (const [name, value] of Object.entries(state.vars)) root.style.setProperty(name, value);
   flushSync(render);
   getComputedStyle(root).opacity; // makes the browser apply the new values now
   root.toggleAttribute("data-applying", false);

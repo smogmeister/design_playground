@@ -6,22 +6,23 @@ import { previewState } from "../store";
 
 /** The selected preview, large. */
 export function FocusView({ state }: EditorProps) {
-  const { previews, selected, width, zoom } = state.workspace;
+  const { previews, selected, zoom } = state.workspace;
   const preview = previews[selected];
   const shown = preview && previewState(state, preview);
-  if (!shown) {
-    return (
-      <Center height="100%">
-        <EmptyState title="No components yet" description="Ask Claude Code to add one. It appears here by itself." />
-      </Center>
-    );
-  }
+  if (!shown) return <NoComponents />;
   return (
     <PreviewFrame
       title={`${state.components[shown.component].name} preview`}
       state={shown}
-      width={width}
       zoom={zoom}
     />
+  );
+}
+
+export function NoComponents() {
+  return (
+    <Center height="100%">
+      <EmptyState title="No components yet" description="Ask Claude Code to add one. It appears here by itself." />
+    </Center>
   );
 }

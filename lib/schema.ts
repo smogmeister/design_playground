@@ -10,8 +10,6 @@ export function own<T>(record: Record<string, T>, key: string): T | undefined {
 export const idSchema = z.string().regex(/^[a-z0-9-]+$/).max(60);
 export const nameSchema = z.string().trim().min(1).max(60);
 const keySchema = z.string().regex(/^[a-zA-Z][a-zA-Z0-9]*$/);
-/** "" is the component itself. Deeper parts join with a slash: "card/action". */
-const partPathSchema = z.string().regex(/^([a-zA-Z][a-zA-Z0-9]*(\/[a-zA-Z][a-zA-Z0-9]*)*)?$/);
 
 /** Windows can't reliably create files with these names, whatever the extension. */
 const reservedOnWindows = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/;
@@ -86,31 +84,23 @@ const typeSchema = z.strictObject({
     .max(typeLimits.headingWeight.max)
     .multipleOf(typeLimits.headingWeight.step),
 });
-export type TypeField = keyof z.infer<typeof typeSchema>;
 
 export const styleSchema = z.strictObject({
   name: nameSchema,
   colors: z.record(tokenSchema, colorSchema),
+  /** Labels in the editor, for renamed colours only. Code always uses the token. */
+  colorNames: z.partialRecord(tokenSchema, nameSchema).optional(),
   type: typeSchema,
 });
 export type Style = z.infer<typeof styleSchema>;
 export type Styles = Record<string, Style>;
 
-/** Any part of a style: what an override changes, or one edit in the styles modal. */
-export const styleValuesSchema = z.strictObject({
+/** Any part of a style: one edit in the styles modal. */
+const styleValuesSchema = z.strictObject({
   colors: z.partialRecord(tokenSchema, colorSchema.partial()).optional(),
   type: typeSchema.partial().optional(),
 });
 export type StyleValues = z.infer<typeof styleValuesSchema>;
-
-export const overrideSchema = z.strictObject({
-  style: idSchema.optional(),
-  values: styleValuesSchema.optional(),
-});
-export type Override = z.infer<typeof overrideSchema>;
-
-const overridesSchema = z.record(partPathSchema, overrideSchema);
-export type Overrides = z.infer<typeof overridesSchema>;
 
 // Component settings (components/*/settings.ts)
 
@@ -149,7 +139,6 @@ export const componentSettingsSchema = z.strictObject({
   variants: z.array(z.string().min(1)).min(1),
   settings: z.record(keySchema, settingSchema),
   states: z.array(z.string().min(1)).min(1),
-  parts: z.record(keySchema, idSchema),
   pairs: z.array(z.tuple([tokenSchema, tokenSchema])),
 });
 export type ComponentSettings = z.infer<typeof componentSettingsSchema>;
@@ -170,27 +159,13 @@ export function isValidSetting(setting: Setting, value: SettingValue): boolean {
   }
 }
 
-/** Every part that can be overridden, nested ones included, with the component it holds. */
-export function partPaths(components: Components, component: string): Record<string, string> {
-  const paths: Record<string, string> = {};
-  const visit = (id: string, prefix: string, parents: string[]) => {
-    if (parents.includes(id)) return;
-    for (const [part, child] of Object.entries(own(components, id)?.parts ?? {})) {
-      paths[prefix + part] = child;
-      visit(child, `${prefix}${part}/`, [...parents, id]);
-    }
-  };
-  visit(component, "", []);
-  return paths;
-}
-
 // Looks (components/*/looks.json) and drafts
 
-const setupSchema = z.strictObject({
+// Not strict: files saved when components had style overrides still load, without them.
+const setupSchema = z.object({
   variant: z.string(),
   /** Only values that differ from the defaults. */
   settings: z.record(keySchema, z.union([z.string(), z.number(), z.boolean()])),
-  overrides: overridesSchema,
 });
 export type Setup = z.infer<typeof setupSchema>;
 
@@ -211,13 +186,13 @@ const previewSchema = z.strictObject({
 });
 export type Preview = z.infer<typeof previewSchema>;
 
-export const workspaceSchema = z.strictObject({
+// Not strict: a field that no longer exists, such as the old "width", is dropped instead of rejecting the saved file.
+export const workspaceSchema = z.object({
   view: z.enum(["focus", "compare", "grid"]),
   grid: z.union([z.strictObject({ group: groupSchema }), z.strictObject({ component: idSchema })]),
   activeStyle: idSchema,
   /** "system" follows the computer. The store turns it into a Mode. */
   mode: z.enum([...modeSchema.options, "system"]),
-  width: z.enum(["phone", "tablet", "full"]),
   zoom: z.number().min(zoomLimits.min).max(zoomLimits.max),
   selected: z.int().min(0),
   previews: z.array(previewSchema),
@@ -226,32 +201,6 @@ export type Workspace = z.infer<typeof workspaceSchema>;
 
 export function draftKey(component: string, look: string | null): string {
   return look === null ? component : `${component}/${look}`;
-}
-
-// Where a style is used. The delete route and the store both refuse while this is not empty.
-
-export type StyleUse =
-  | { where: "toolbar" }
-  | { where: "look"; component: string; look: string }
-  | { where: "draft"; component: string; look: string | null; preview: number };
-
-export function styleUses(style: string, workspace: Workspace, looks: Record<string, Looks>): StyleUse[] {
-  const uses: StyleUse[] = [];
-  const isUsedIn = (setup: Setup) => Object.values(setup.overrides).some((override) => override.style === style);
-
-  if (workspace.activeStyle === style) uses.push({ where: "toolbar" });
-  for (const [component, componentLooks] of Object.entries(looks)) {
-    for (const [look, setup] of Object.entries(componentLooks)) {
-      if (isUsedIn(setup)) uses.push({ where: "look", component, look });
-    }
-  }
-  workspace.previews.forEach((preview, index) => {
-    for (const [key, setup] of Object.entries(preview.drafts)) {
-      const [component, look = null] = key.split("/");
-      if (isUsedIn(setup)) uses.push({ where: "draft", component, look, preview: index });
-    }
-  });
-  return uses;
 }
 
 // Messages between editor and preview
@@ -265,8 +214,8 @@ export type PreviewState = {
   /** Defaults filled in. */
   settings: Record<string, SettingValue>;
   mode: Mode;
-  /** "" is <html>, other keys are part names. */
-  vars: Record<string, Record<string, string>>;
+  /** CSS variables for <html>. */
+  vars: Record<string, string>;
 };
 
 // Save routes
@@ -282,4 +231,4 @@ export type SaveAnswer =
   | { error: "forbidden" }
   | { error: "unknown" }
   | { error: "changed"; fingerprint: string | null; data: unknown }
-  | { error: "in-use"; usedBy: StyleUse[] };
+  | { error: "in-use" };

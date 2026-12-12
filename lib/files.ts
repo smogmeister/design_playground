@@ -13,7 +13,6 @@ import {
   looksSchema,
   saveBodySchema,
   styleSchema,
-  styleUses,
   workspaceSchema,
   type Looks,
   type SaveAnswer,
@@ -121,14 +120,7 @@ export function deleteStyle(id: string, body: unknown): Answer {
   if (current.fingerprint === null) return notFound;
   if (current.fingerprint !== parsed.data.base) return changed(current);
 
-  const looks: Record<string, Looks> = {};
-  for (const component of componentIds()) {
-    const file = read(looksPath(component), looksSchema);
-    if (file.error) return invalid(`Can't tell whether this style is still used. ${file.error}`);
-    looks[component] = file.data ?? {};
-  }
-  const usedBy = styleUses(id, readWorkspace().data ?? emptyState.workspace, looks);
-  if (usedBy.length > 0) return { status: 409, body: { error: "in-use", usedBy } };
+  if ((readWorkspace().data ?? emptyState.workspace).activeStyle === id) return { status: 409, body: { error: "in-use" } };
 
   retry(() => rmSync(path(stylePath(id))));
   return { status: 200, body: { fingerprint: null } };
