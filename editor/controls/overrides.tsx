@@ -3,6 +3,7 @@ import { Selector } from "@astryxdesign/core/Selector";
 import { Heading } from "@astryxdesign/core/Text";
 import { useState } from "react";
 import { own, partPaths, type StyleValues } from "../../lib/schema";
+import { mergeValues } from "../../lib/style-vars";
 import type { EditorProps } from "../editor";
 import { currentSetup, type ResetTarget } from "../store";
 import { ColorFields, TypeFields } from "../style-fields";
@@ -30,11 +31,15 @@ export function OverrideFields({ state, dispatch }: EditorProps) {
 
   const override = own(setup.overrides, part) ?? {};
   const reset = (target: ResetTarget) => dispatch({ type: "resetOverride", part, target });
+  const style = effectiveStyle(active, setup.overrides, styles, part);
   const fields = {
-    onChange: (values: StyleValues) => dispatch({ type: "override", part, override: { values } }),
+    onChange: (values: StyleValues) => {
+      // Picking or retyping the value already shown is not a change, and must not become an override.
+      if (JSON.stringify(mergeValues(style, values)) === JSON.stringify(style)) return;
+      dispatch({ type: "override", part, override: { values } });
+    },
     overrides: { values: override.values ?? {}, onReset: reset },
   };
-  const { colors, type } = effectiveStyle(active, setup.overrides, styles, part);
 
   return (
     <VStack gap={4}>
@@ -62,13 +67,13 @@ export function OverrideFields({ state, dispatch }: EditorProps) {
         <Heading level={5} accessibilityLevel={4}>
           Colours
         </Heading>
-        <ColorFields key={part} values={colors} {...fields} />
+        <ColorFields key={part} values={style.colors} {...fields} />
       </VStack>
       <VStack gap={2}>
         <Heading level={5} accessibilityLevel={4}>
           Typography
         </Heading>
-        <TypeFields key={part} values={type} {...fields} />
+        <TypeFields key={part} values={style.type} {...fields} />
       </VStack>
     </VStack>
   );

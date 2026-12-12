@@ -261,9 +261,8 @@ export function CheckedInput({ value, parse, error, onChange, ...props }: Checke
       statusVariant="tooltip"
       onChange={(text) => {
         setText(text);
-        const typed = parse(text);
-        // Deleting a character and typing it again is not a change, and must not become an override.
-        if (typed !== undefined && typed !== value) onChange(typed);
+        const value = parse(text);
+        if (value !== undefined) onChange(value);
       }}
       onBlur={() => setText(null)}
     />
