@@ -38,6 +38,8 @@ export type EditorState = {
   /** By component id, then look id. */
   looks: Record<string, Looks>;
   workspace: Workspace;
+  /** What the workspace's "system" mode means on this computer right now. Never saved. */
+  systemMode: Mode;
 };
 
 export type ResetTarget = "style" | { color: ColorToken; mode?: Mode } | { type: TypeField };
@@ -56,7 +58,8 @@ export type Action =
   | { type: "view"; view: Workspace["view"] }
   | { type: "grid"; target: Workspace["grid"] } // also opens the Grid view
   | { type: "activeStyle"; style: string }
-  | { type: "mode"; mode: Mode }
+  | { type: "mode"; mode: Workspace["mode"] }
+  | { type: "systemMode"; mode: Mode }
   | { type: "width"; width: Workspace["width"] }
   | { type: "zoom"; zoom: number }
   // Previews
@@ -98,6 +101,7 @@ export const emptyState: EditorState = {
     selected: 0,
     previews: [],
   },
+  systemMode: "light",
 };
 
 export function reducer(state: EditorState, action: Action): EditorState {
@@ -116,6 +120,8 @@ export function reducer(state: EditorState, action: Action): EditorState {
       return own(state.styles, action.style) ? setWorkspace(state, { activeStyle: action.style }) : state;
     case "mode":
       return setWorkspace(state, { mode: action.mode });
+    case "systemMode":
+      return state.systemMode === action.mode ? state : { ...state, systemMode: action.mode };
     case "width":
       return setWorkspace(state, { width: action.width });
     case "zoom":
@@ -248,6 +254,11 @@ export function hasDraft(preview: Preview): boolean {
   return own(preview.drafts, draftKey(preview.component, preview.look)) !== undefined;
 }
 
+/** Light or dark, also when the workspace follows the system. */
+function currentMode({ workspace, systemMode }: EditorState): Mode {
+  return workspace.mode === "system" ? systemMode : workspace.mode;
+}
+
 /**
  * The complete state to send to a preview iframe. Grid passes previews that are not in the workspace,
  * and the styles modal passes its own style and mode.
@@ -255,7 +266,7 @@ export function hasDraft(preview: Preview): boolean {
 export function previewState(
   state: EditorState,
   preview: Pick<Preview, "component" | "look" | "drafts" | "state">,
-  { style = state.workspace.activeStyle, mode = state.workspace.mode }: { style?: string; mode?: Mode } = {},
+  { style = state.workspace.activeStyle, mode = currentMode(state) }: { style?: string; mode?: Mode } = {},
 ): PreviewState | undefined {
   const component = own(state.components, preview.component);
   const setup = currentSetup(state, preview);
@@ -315,6 +326,7 @@ function load(state: EditorState, files: Extract<Action, { type: "load" }>): Edi
     else delete styles[id];
   }
   const loaded = {
+    ...state,
     components: files.components ?? state.components,
     styles,
     looks: { ...state.looks, ...files.looks },
