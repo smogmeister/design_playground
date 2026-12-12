@@ -4,11 +4,11 @@ import { Button } from "@astryxdesign/core/Button";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Grid } from "@astryxdesign/core/Grid";
-import { HStack, Layout, LayoutContent, LayoutPanel, VStack } from "@astryxdesign/core/Layout";
+import { HStack, Layout, LayoutContent, LayoutFooter, LayoutPanel, VStack } from "@astryxdesign/core/Layout";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { Heading, Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { nameSchema, own, styleUses, toId, type Group, type StyleUse } from "../lib/schema";
 import type { EditorProps } from "./editor";
 import { PreviewFrame } from "./preview-frame";
@@ -24,7 +24,7 @@ const parseName = (text: string) => nameSchema.safeParse(text).data;
 /** Every change applies at once and is saved by itself. */
 export function StylesModal({ state, dispatch, isOpen, onOpenChange }: Props) {
   return (
-    <Dialog isOpen={isOpen} onOpenChange={onOpenChange} width="min(1360px, 95vw)" maxHeight={HEIGHT} padding={0}>
+    <Dialog isOpen={isOpen} onOpenChange={onOpenChange} width="min(1360px, 95vw)" maxHeight={HEIGHT}>
       <VStack height={HEIGHT}>
         <Layout
           header={<DialogHeader title="Styles" hasDivider onOpenChange={onOpenChange} />}
@@ -64,80 +64,88 @@ function StyleEditor({ state, dispatch }: EditorProps) {
   const uses = styleUses(id, workspace, looks);
 
   return (
-    <Layout
-      start={
-        <LayoutPanel width={220} padding={3} hasDivider label="All styles">
-          <VStack gap={3}>
-            <List density="compact">
-              {Object.entries(styles).map(([other, { name }]) => (
-                <ListItem key={other} label={name} isSelected={other === id} onClick={() => choose(other)} />
-              ))}
-            </List>
-            <Button label="New style" onClick={() => setNaming({ from: workspace.activeStyle, isDuplicate: false })} />
-          </VStack>
-        </LayoutPanel>
-      }
-      content={
-        // The key drops half-typed values when another style is shown.
-        <LayoutContent key={id} padding={4}>
-          <VStack gap={6}>
+    <>
+      <Layout
+        start={
+          <LayoutPanel width={220} padding={3} hasDivider label="All styles">
             <VStack gap={3}>
-              <HStack gap={2} vAlign="end">
-                <CheckedInput
-                  label="Name"
-                  width="100%"
-                  value={style.name}
-                  parse={parseName}
-                  error={NAME_ERROR}
-                  onChange={(name) => dispatch({ type: "renameStyle", style: id, name })}
-                />
-                <Button label="Duplicate" onClick={() => setNaming({ from: id, isDuplicate: true })} />
-                <Button label="Delete" onClick={() => (uses.length > 0 ? setIsRefused(true) : setIsDeleting(true))} />
-              </HStack>
-              {isRefused && uses.length > 0 && (
-                <Banner
-                  role="alert"
-                  status="warning"
-                  title={`${style.name} can't be deleted, because it is still used`}
-                  description={uses.map((use) => describeUse(use, state)).join(" ")}
-                />
-              )}
+              <List density="compact">
+                {Object.entries(styles).map(([other, { name }]) => (
+                  <ListItem key={other} label={name} isSelected={other === id} onClick={() => choose(other)} />
+                ))}
+              </List>
+              <Button label="New style" onClick={() => setNaming({ from: workspace.activeStyle, isDuplicate: false })} />
             </VStack>
-            <Fields title="Colours">
-              <ColorFields values={style.colors} onChange={(values) => dispatch({ type: "editStyle", style: id, values })} />
-            </Fields>
-            <Fields title="Typography">
-              <TypeFields values={style.type} onChange={(values) => dispatch({ type: "editStyle", style: id, values })} />
-            </Fields>
-          </VStack>
-          {naming && (
-            <NameDialog
-              title={naming.isDuplicate ? "Duplicate style" : "New style"}
-              source={styles[naming.from]?.name ?? ""}
-              initialName={naming.isDuplicate ? `${styles[naming.from]?.name} copy` : ""}
-              onCreate={create}
-              onClose={() => setNaming(null)}
-            />
-          )}
-          <AlertDialog
-            isOpen={isDeleting}
-            onOpenChange={setIsDeleting}
-            title={`Delete ${style.name}?`}
-            description="Its file is removed from the styles folder. You can't undo this here."
-            actionLabel="Delete style"
-            onAction={() => {
-              setIsDeleting(false);
-              dispatch({ type: "deleteStyle", style: id });
-            }}
-          />
-        </LayoutContent>
-      }
-      end={
-        <LayoutPanel width="50%" padding={4} hasDivider label="Previews">
-          <Previews state={state} style={id} />
-        </LayoutPanel>
-      }
-    />
+          </LayoutPanel>
+        }
+        content={
+          <LayoutContent padding={4}>
+            {/* The keys drop half-typed values when another style is shown. */}
+            <VStack gap={6}>
+              <VStack gap={3}>
+                <HStack gap={2} vAlign="end">
+                  <CheckedInput
+                    key={id}
+                    label="Name"
+                    width="100%"
+                    value={style.name}
+                    parse={parseName}
+                    error={NAME_ERROR}
+                    onChange={(name) => dispatch({ type: "renameStyle", style: id, name })}
+                  />
+                  <Button label="Duplicate" className="shrink-0" onClick={() => setNaming({ from: id, isDuplicate: true })} />
+                  <Button
+                    label="Delete"
+                    className="shrink-0"
+                    onClick={() => (uses.length > 0 ? setIsRefused(true) : setIsDeleting(true))}
+                  />
+                </HStack>
+                {isRefused && uses.length > 0 && (
+                  <Banner
+                    role="alert"
+                    status="warning"
+                    title={`${style.name} can't be deleted, because it is still used`}
+                    description={uses.map((use) => describeUse(use, state)).join(" ")}
+                  />
+                )}
+              </VStack>
+              <Fields title="Colours">
+                <ColorFields key={id} values={style.colors} onChange={(values) => dispatch({ type: "editStyle", style: id, values })} />
+              </Fields>
+              <Fields title="Typography">
+                <TypeFields key={id} values={style.type} onChange={(values) => dispatch({ type: "editStyle", style: id, values })} />
+              </Fields>
+            </VStack>
+          </LayoutContent>
+        }
+        end={
+          // In a narrow window the fields keep their room, and the previews stack.
+          <LayoutPanel width="min(50%, 100% - 640px)" padding={4} hasDivider label="Previews">
+            <Previews state={state} style={id} />
+          </LayoutPanel>
+        }
+      />
+      {naming && (
+        <NameDialog
+          title={naming.isDuplicate ? "Duplicate style" : "New style"}
+          source={styles[naming.from]?.name ?? ""}
+          initialName={naming.isDuplicate ? `${styles[naming.from]?.name} copy` : ""}
+          onCreate={create}
+          onClose={() => setNaming(null)}
+        />
+      )}
+      <AlertDialog
+        isOpen={isDeleting}
+        onOpenChange={setIsDeleting}
+        title={`Delete ${style.name}?`}
+        description="Its file is removed from the styles folder. You can't undo this here."
+        actionLabel="Delete style"
+        onAction={() => {
+          setIsDeleting(false);
+          dispatch({ type: "deleteStyle", style: id });
+        }}
+      />
+    </>
   );
 }
 
@@ -183,26 +191,43 @@ type NameDialogProps = { title: string; source: string; initialName: string; onC
 function NameDialog({ title, source, initialName, onCreate, onClose }: NameDialogProps) {
   const [text, setText] = useState(initialName);
   const [hasTried, setHasTried] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  // Not hasAutoFocus: in development React runs effects twice, and the second time the title takes the focus.
+  useEffect(() => input.current?.focus(), []);
+
   const name = parseName(text);
   const submit = () => (name === undefined ? setHasTried(true) : onCreate(name));
   return (
     <Dialog isOpen purpose="form" onOpenChange={onClose}>
-      <VStack gap={4}>
-        <DialogHeader title={title} subtitle={`Starts as a copy of ${source}.`} onOpenChange={onClose} />
-        <TextInput
-          label="Name"
-          width="100%"
-          hasAutoFocus
-          value={text}
-          status={hasTried && name === undefined ? { type: "error", message: NAME_ERROR } : undefined}
-          onChange={setText}
-          onEnter={submit}
-        />
-        <HStack gap={2} hAlign="end">
-          <Button label="Cancel" variant="ghost" onClick={onClose} />
-          <Button label="Create style" variant="primary" onClick={submit} />
-        </HStack>
-      </VStack>
+      <Layout
+        height="auto"
+        header={<DialogHeader title={title} subtitle={`Starts as a copy of ${source}.`} onOpenChange={onClose} />}
+        content={
+          <LayoutContent>
+            <TextInput
+              label="Name"
+              width="100%"
+              ref={input}
+              value={text}
+              status={hasTried && name === undefined ? { type: "error", message: NAME_ERROR } : undefined}
+              onChange={setText}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+                event.preventDefault(); // the focus goes back to the button, which would get this Enter too
+                submit();
+              }}
+            />
+          </LayoutContent>
+        }
+        footer={
+          <LayoutFooter>
+            <HStack gap={2} hAlign="end">
+              <Button label="Cancel" variant="ghost" onClick={onClose} />
+              <Button label="Create style" variant="primary" onClick={submit} />
+            </HStack>
+          </LayoutFooter>
+        }
+      />
     </Dialog>
   );
 }
