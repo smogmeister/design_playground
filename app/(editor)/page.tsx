@@ -1,5 +1,8 @@
-import { Button } from "@astryxdesign/core/Button";
+import { connection } from "next/server";
+import { Editor } from "../../editor/editor";
+import { readFiles } from "../../lib/files";
 
-export default function EditorPage() {
-  return <Button label="Design Playground" variant="primary" />;
+export default async function EditorPage() {
+  await connection(); // read the files again on every request
+  return <Editor files={readFiles()} />;
 }
