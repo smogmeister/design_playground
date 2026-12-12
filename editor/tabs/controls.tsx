@@ -5,12 +5,13 @@ import { Heading } from "@astryxdesign/core/Text";
 import { useRef, type ReactNode } from "react";
 import { ChoiceField, SettingField } from "../controls/fields";
 import { label } from "../controls/label";
+import { OverrideFields } from "../controls/overrides";
 import type { EditorProps } from "../editor";
 import { hasDraft, previewState } from "../store";
 
 const sections = ["layout", "appearance", "content"] as const;
 
-/** Changes the selected preview. Every control comes from the component's settings.ts. */
+/** Changes the selected preview. Every control but the style overrides comes from the component's settings.ts. */
 export function ControlsTab({ state, dispatch }: EditorProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   const { previews, selected } = state.workspace;
@@ -80,7 +81,10 @@ export function ControlsTab({ state, dispatch }: EditorProps) {
           />
         </ControlSection>
       )}
-      {/* Style overrides go here in step 12. */}
+
+      <ControlSection name="style overrides">
+        <OverrideFields state={state} dispatch={dispatch} />
+      </ControlSection>
     </VStack>
   );
 }
