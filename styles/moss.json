@@ -1,0 +1,23 @@
+{
+  "name": "Moss",
+  "colors": {
+    "background": { "light": "#F8FAF5", "dark": "#0F1611" },
+    "surface": { "light": "#EAEFE3", "dark": "#19221B" },
+    "foreground": { "light": "#1C261E", "dark": "#E3EADF" },
+    "muted": { "light": "#55604F", "dark": "#9DAA98" },
+    "primary": { "light": "#24523A", "dark": "#A9D3B0" },
+    "on-primary": { "light": "#F6FAF2", "dark": "#10201A" },
+    "accent": { "light": "#7A5312", "dark": "#E0BB78" },
+    "on-accent": { "light": "#FBF8F0", "dark": "#1F1808" },
+    "border": { "light": "#D3DBCB", "dark": "#2F3A31" },
+    "error": { "light": "#A3352B", "dark": "#F09A8C" },
+    "on-error": { "light": "#FDF6F4", "dark": "#2A0F0B" }
+  },
+  "type": {
+    "headingFont": "source-serif-4",
+    "bodyFont": "hanken-grotesk",
+    "baseSize": 1,
+    "scale": 1.333,
+    "headingWeight": 400
+  }
+}
