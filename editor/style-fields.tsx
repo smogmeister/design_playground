@@ -1,11 +1,11 @@
-import { FormLayout } from "@astryxdesign/core/FormLayout";
-import { HStack } from "@astryxdesign/core/Layout";
+import { Card } from "@astryxdesign/core/Card";
+import { Grid } from "@astryxdesign/core/Grid";
+import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { Selector } from "@astryxdesign/core/Selector";
-import { pixel, proportional, Table } from "@astryxdesign/core/Table";
-import { Text } from "@astryxdesign/core/Text";
+import { Heading, Text } from "@astryxdesign/core/Text";
 import { TextInput, type TextInputProps } from "@astryxdesign/core/TextInput";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   colorTokens,
   fontIds,
@@ -19,20 +19,34 @@ import {
   type StyleValues,
 } from "../lib/schema";
 
-const colorNames: Record<ColorToken, string> = {
-  background: "Background",
-  surface: "Surface",
-  foreground: "Text",
-  muted: "Muted text",
-  primary: "Primary",
-  "on-primary": "Text on primary",
-  accent: "Accent",
-  "on-accent": "Text on accent",
-  border: "Border",
-  error: "Error",
-  "on-error": "Text on error",
+const groups = ["Surfaces", "Text", "Brand", "Status"] as const;
+const colors: Record<ColorToken, { name: string; group: (typeof groups)[number] }> = {
+  background: { name: "Background", group: "Surfaces" },
+  surface: { name: "Surface", group: "Surfaces" },
+  foreground: { name: "Text", group: "Text" },
+  muted: { name: "Muted text", group: "Text" },
+  primary: { name: "Primary", group: "Brand" },
+  "on-primary": { name: "Text on primary", group: "Brand" },
+  accent: { name: "Accent", group: "Brand" },
+  "on-accent": { name: "Text on accent", group: "Brand" },
+  border: { name: "Border", group: "Surfaces" },
+  error: { name: "Error", group: "Status" },
+  "on-error": { name: "Text on error", group: "Status" },
 };
-const colorRows = colorTokens.map((token) => ({ token }));
+
+const modes: Mode[] = ["light", "dark"];
+
+/** A titled card. */
+function FieldGroup({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <VStack gap={2}>
+      <Heading level={4} accessibilityLevel={3} className="px-3">
+        {title}
+      </Heading>
+      <Card padding={0}>{children}</Card>
+    </VStack>
+  );
+}
 
 /** `onChange` gets only what changed, also when that is one mode of a colour. */
 type FieldsProps<T> = {
@@ -47,70 +61,78 @@ type ColorFieldsProps = FieldsProps<Style["colors"]> & {
 };
 
 export function ColorFields({ values, names, onChange, onRename }: ColorFieldsProps) {
-  const nameOf = (token: ColorToken) => names?.[token] ?? colorNames[token];
-  const cell = (token: ColorToken, mode: Mode) => (
-    <ColorField
-      label={`${nameOf(token)}, ${mode}`}
-      value={values[token][mode]}
-      onChange={(color) => onChange({ colors: { [token]: { [mode]: color } } })}
-    />
-  );
-  return (
-    <Table
-      data={colorRows}
-      idKey="token"
-      density="compact"
-      columns={[
-        {
-          key: "name",
-          header: "Name",
-          width: proportional(1),
-          renderCell: ({ token }) => (
-            <CheckedInput
-              label={`Name of ${token}`}
-              isLabelHidden
-              size="sm"
-              width="100%"
-              value={nameOf(token)}
-              // Empty brings back the default name.
-              parse={(text) => (text.trim() === "" ? colorNames[token] : nameSchema.safeParse(text).data)}
-              error="Use up to 60 characters"
-              onChange={(name) => onRename?.(token, name === colorNames[token] ? "" : name)}
+  const row = (token: ColorToken) => {
+    const initialName = colors[token].name;
+    const name = names?.[token] ?? initialName;
+    return (
+      <VStack key={token} gap={1} className="border-t border-border px-3 pt-1 pb-3">
+        <HStack gap={2} vAlign="center">
+          <CheckedInput
+            label={`Name of ${token}`}
+            isLabelHidden
+            width="100%"
+            containerClassName="min-w-0 flex-1"
+            // Reads as text until you point at it or type in it. The negative margin lines the text up with the title.
+            controlClassName="-ms-2 bg-transparent not-hover:not-focus-within:border-transparent"
+            value={name}
+            // Empty brings back the default name.
+            parse={(text) => (text.trim() === "" ? initialName : nameSchema.safeParse(text).data)}
+            error="Use up to 60 characters"
+            onChange={(name) => onRename?.(token, name === initialName ? "" : name)}
+          />
+          {/* What the code calls it, also after renaming. */}
+          <Text type="supporting" className="shrink-0">
+            {token}
+          </Text>
+        </HStack>
+        <Grid columns={2} gap={2}>
+          {modes.map((mode) => (
+            <ColorField
+              key={mode}
+              label={`${name}, ${mode}`}
+              value={values[token][mode]}
+              onChange={(color) => onChange({ colors: { [token]: { [mode]: color } } })}
             />
-          ),
-        },
-        // What the code calls it, also after renaming.
-        { key: "token", header: "Token", width: pixel(112), renderCell: ({ token }) => <Text type="supporting">{token}</Text> },
-        { key: "light", header: "Light", width: pixel(148), renderCell: ({ token }) => cell(token, "light") },
-        { key: "dark", header: "Dark", width: pixel(148), renderCell: ({ token }) => cell(token, "dark") },
-      ]}
-    />
-  );
+          ))}
+        </Grid>
+      </VStack>
+    );
+  };
+  return groups.map((group) => (
+    <FieldGroup key={group} title={group}>
+      {/* Above the two columns of colour fields. */}
+      <Grid columns={2} gap={2} className="px-3 py-2">
+        <Text type="supporting">Light</Text>
+        <Text type="supporting">Dark</Text>
+      </Grid>
+      {colorTokens.filter((token) => colors[token].group === group).map(row)}
+    </FieldGroup>
+  ));
 }
 
 function ColorField({ label, value, onChange }: { label: string; value: string; onChange: (color: string) => void }) {
   return (
-    <HStack gap={1} vAlign="center">
-      {/* The browser's own picker, because Astryx has none. */}
-      <input
-        type="color"
-        aria-label={`Pick ${label}`}
-        className="size-8 shrink-0 cursor-pointer"
-        value={value.toLowerCase()}
-        onChange={(event) => onChange(event.target.value.toUpperCase())}
-      />
-      <CheckedInput
-        label={label}
-        isLabelHidden
-        size="sm"
-        width="100%"
-        hasSpellCheck={false}
-        value={value}
-        parse={(text) => text.trim().match(/^#?([0-9a-f]{6})$/i)?.[1].toUpperCase().padStart(7, "#")}
-        error="Use six digits, such as #1B1916"
-        onChange={onChange}
-      />
-    </HStack>
+    <CheckedInput
+      label={label}
+      isLabelHidden
+      width="100%"
+      controlClassName="ps-0.75 tabular-nums"
+      hasSpellCheck={false}
+      startIcon={
+        // The browser's own picker, because Astryx has none.
+        <input
+          type="color"
+          aria-label={`Pick ${label}`}
+          className="size-6 shrink-0 cursor-pointer appearance-none overflow-hidden rounded-sm p-0 outline-1 -outline-offset-1 outline-primary/20 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary [&::-moz-color-swatch]:border-0 [&::-webkit-color-swatch]:border-0 [&::-webkit-color-swatch-wrapper]:p-0"
+          value={value.toLowerCase()}
+          onChange={(event) => onChange(event.target.value.toUpperCase())}
+        />
+      }
+      value={value}
+      parse={(text) => text.trim().match(/^#?([0-9a-f]{6})$/i)?.[1].toUpperCase().padStart(7, "#")}
+      error="Use six digits, such as #1B1916"
+      onChange={onChange}
+    />
   );
 }
 
@@ -121,48 +143,56 @@ for (let weight: number = headingWeight.min; weight <= headingWeight.max; weight
 
 export function TypeFields({ values, onChange }: FieldsProps<Style["type"]>) {
   return (
-    <FormLayout>
-      <Selector
-        label="Heading font"
-        width="100%"
-        options={fontOptions}
-        value={values.headingFont}
-        onChange={(font) => onChange({ type: { headingFont: font as FontId } })}
-      />
-      <Selector
-        label="Body font"
-        width="100%"
-        options={fontOptions}
-        value={values.bodyFont}
-        onChange={(font) => onChange({ type: { bodyFont: font as FontId } })}
-      />
-      {/* Stored in rem, so text still follows the reader's browser setting. */}
-      <NumberInput
-        label="Base size"
-        width="100%"
-        units="px"
-        min={baseSize.min * 16}
-        max={baseSize.max * 16}
-        value={values.baseSize * 16}
-        onChange={(size) => onChange({ type: { baseSize: size / 16 } })}
-      />
-      <NumberInput
-        label="Size scale"
-        width="100%"
-        min={scale.min}
-        max={scale.max}
-        step={0.05}
-        value={values.scale}
-        onChange={(scale) => onChange({ type: { scale } })}
-      />
-      <Selector
-        label="Heading weight"
-        width="100%"
-        options={weights}
-        value={String(values.headingWeight)}
-        onChange={(weight) => onChange({ type: { headingWeight: Number(weight) } })}
-      />
-    </FormLayout>
+    <>
+      <FieldGroup title="Fonts">
+        <Grid columns={1} gap={3} className="p-3">
+          <Selector
+            label="Heading font"
+            width="100%"
+            options={fontOptions}
+            value={values.headingFont}
+            onChange={(font) => onChange({ type: { headingFont: font as FontId } })}
+          />
+          <Selector
+            label="Heading weight"
+            width="100%"
+            options={weights}
+            value={String(values.headingWeight)}
+            onChange={(weight) => onChange({ type: { headingWeight: Number(weight) } })}
+          />
+          <Selector
+            label="Body font"
+            width="100%"
+            options={fontOptions}
+            value={values.bodyFont}
+            onChange={(font) => onChange({ type: { bodyFont: font as FontId } })}
+          />
+        </Grid>
+      </FieldGroup>
+      <FieldGroup title="Sizes">
+        <Grid columns={2} gap={3} className="p-3">
+          {/* Stored in rem, so text still follows the reader's browser setting. */}
+          <NumberInput
+            label="Base size"
+            width="100%"
+            units="px"
+            min={baseSize.min * 16}
+            max={baseSize.max * 16}
+            value={values.baseSize * 16}
+            onChange={(size) => onChange({ type: { baseSize: size / 16 } })}
+          />
+          <NumberInput
+            label="Size scale"
+            width="100%"
+            min={scale.min}
+            max={scale.max}
+            step={0.05}
+            value={values.scale}
+            onChange={(scale) => onChange({ type: { scale } })}
+          />
+        </Grid>
+      </FieldGroup>
+    </>
   );
 }
 

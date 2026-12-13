@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { emptyState } from "../../editor/store";
-import * as looks from "./looks/[component]/route";
+import * as components from "./components/[component]/route";
 import * as styles from "./styles/[id]/route";
 import * as workspace from "./workspace/route";
 
@@ -17,6 +17,7 @@ beforeEach(() => {
   fs.rmSync("styles", { recursive: true, force: true });
   fs.rmSync("workspace.json", { force: true });
   fs.mkdirSync("styles");
+  fs.rmSync("components", { recursive: true, force: true });
   fs.mkdirSync("components/button", { recursive: true });
 });
 after(() => {
@@ -31,6 +32,7 @@ function request(method: string, body: unknown, headers: Record<string, string> 
 }
 const save = { base: null, data: emptyState.workspace };
 const styleContext = (id: string) => ({ params: Promise.resolve({ id }) });
+const componentContext = (component: string) => ({ params: Promise.resolve({ component }) });
 
 test("the app itself can save, on localhost and 127.0.0.1, with any port", async () => {
   for (const host of ["127.0.0.1:3000", "localhost:3001", "localhost"]) {
@@ -64,7 +66,9 @@ for (const [name, headers] of Object.entries(strangers)) {
       workspace.PUT(request("PUT", save, headers)),
       styles.PUT(request("PUT", { base: null, data: style }, headers), styleContext("new")),
       styles.DELETE(request("DELETE", { base: null }, headers), styleContext("plain")),
-      looks.PUT(request("PUT", { base: null, data: {} }, headers), { params: Promise.resolve({ component: "button" }) }),
+      components.PUT(request("PUT", { base: null, data: { name: "Button" } }, headers), componentContext("button")),
+      components.POST(request("POST", { name: "Quiet" }, headers), componentContext("button")),
+      components.DELETE(request("DELETE", { base: null }, headers), componentContext("button")),
     ]);
     for (const answer of answers) {
       assert.equal(answer.status, 403);
@@ -72,7 +76,7 @@ for (const [name, headers] of Object.entries(strangers)) {
     }
     assert.deepEqual(fs.readdirSync("styles"), ["plain.json"]);
     assert.ok(!fs.existsSync("workspace.json"));
-    assert.ok(!fs.existsSync("components/button/looks.json"));
+    assert.deepEqual(fs.readdirSync("components", { recursive: true }), ["button"]);
   });
 }
 
@@ -87,14 +91,36 @@ test("a body that is not JSON is invalid", async () => {
   assert.equal((await answer.json()).error, "invalid");
 });
 
+test("a save that fails answers with the reason, and not with Next's error page", async (t) => {
+  t.mock.method(console, "error", () => {});
+  fs.rmSync("styles", { recursive: true });
+  const answer = await styles.PUT(request("PUT", { base: null, data: style }), styleContext("new"));
+  assert.equal(answer.status, 500);
+  const { error, message } = await answer.json();
+  assert.equal(error, "failed");
+  assert.match(message, /new\.json/);
+});
+
 test("the id in the address picks the file, and an unsafe one is unknown", async () => {
   const created = await styles.PUT(request("PUT", { base: null, data: style }), styleContext("new"));
   assert.equal(created.status, 200);
   const { fingerprint } = await created.json();
   assert.equal((await styles.PUT(request("PUT", { base: null, data: style }), styleContext("../x"))).status, 404);
-  assert.equal((await looks.PUT(request("PUT", { base: null, data: {} }), { params: Promise.resolve({ component: "card" }) })).status, 404);
+  assert.equal((await components.PUT(request("PUT", { base: null, data: { name: "Card" } }), componentContext("card"))).status, 404);
   assert.equal((await styles.DELETE(request("DELETE", { base: fingerprint }), styleContext("new"))).status, 200);
   assert.deepEqual(fs.readdirSync("styles"), []);
+});
+
+test("a variation can be made, renamed and deleted", async () => {
+  const made = await components.POST(request("POST", { name: "Quiet" }), componentContext("button"));
+  assert.equal(made.status, 200);
+  const { id, info, fingerprint } = await made.json();
+  assert.equal(id, "button-quiet");
+  const data = { ...info, name: "Calm" };
+  const renamed = await components.PUT(request("PUT", { base: fingerprint, data }), componentContext(id));
+  const { fingerprint: base } = await renamed.json();
+  assert.equal((await components.DELETE(request("DELETE", { base }), componentContext(id))).status, 200);
+  assert.deepEqual(fs.readdirSync("components"), ["button"]);
 });
 
 test("of two saves at once from the same version, one wins and the other is told", async () => {

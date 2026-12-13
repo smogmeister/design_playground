@@ -1,18 +1,21 @@
 // For the server only: imports.ts brings the whole TypeScript compiler.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ComponentSource, Sources } from "../editor/tabs/docs";
 import { importedComponents } from "./imports";
 
-/** What the Docs and Specs tabs show. `ids` are the known component folders, never something from a request. */
+/** What the Docs and Specs tabs show from a component's folder. Null when a file is missing. */
+export type ComponentSource = { docs: string | null; code: string | null; uses: string[] };
+export type Sources = Record<string, ComponentSource>;
+
+/** `ids` are the known component folders, never something from a request. */
 export function readSources(ids: string[]): Sources {
   return Object.fromEntries(ids.map((id) => [id, readSource(id, ids)]));
 }
 
 function readSource(id: string, ids: string[]): ComponentSource {
   const folder = join(/* turbopackIgnore: true */ process.cwd(), "components", id);
-  const files = list(folder).filter((file) => /(?<!\.test)\.tsx?$/.test(file));
-  const imported = new Set(files.flatMap((file) => importedComponents(read(folder, file) ?? "")));
+  const files = list(folder).filter((file) => /(?<!\.test)\.(tsx?|jsx?|mjs)$/.test(file));
+  const imported = new Set(files.flatMap((file) => importedComponents(`components/${id}/${file}`, read(folder, file) ?? "")));
   return {
     docs: read(folder, "docs.md"),
     code: read(folder, "index.tsx"),
@@ -20,9 +23,10 @@ function readSource(id: string, ids: string[]): ComponentSource {
   };
 }
 
+/** Every file in the folder, also in deeper ones, with forward slashes. */
 function list(folder: string): string[] {
   try {
-    return readdirSync(folder);
+    return readdirSync(folder, { recursive: true, encoding: "utf8" }).map((file) => file.replaceAll("\\", "/"));
   } catch {
     return []; // deleted a moment ago
   }

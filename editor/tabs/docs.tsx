@@ -4,13 +4,10 @@ import { VStack } from "@astryxdesign/core/Layout";
 import { Markdown, type MarkdownComponents } from "@astryxdesign/core/Markdown";
 import { Section } from "@astryxdesign/core/Section";
 import { Heading, Text } from "@astryxdesign/core/Text";
-import { own } from "../../lib/schema";
+import type { ComponentSource } from "../../lib/component-source";
 import type { EditorProps } from "../editor";
+import { fullName } from "../store";
 import { PanelSection } from "./section";
-
-/** What page.tsx reads from a component's folder for the Docs and Specs tabs. Null when a file is missing. */
-export type ComponentSource = { docs: string | null; code: string | null; uses: string[] };
-export type Sources = Record<string, ComponentSource>;
 
 /** `component` is the selected preview's, and `source` what page.tsx read from its folder. */
 export type AboutProps = { state: EditorProps["state"]; component?: string; source?: ComponentSource };
@@ -80,5 +77,5 @@ export function DocsTab({ state, component, source }: AboutProps) {
 }
 
 export function usedNames(state: EditorProps["state"], uses: string[]) {
-  return uses.map((id) => own(state.components, id)?.name ?? id).join(", ") || "None";
+  return uses.map((id) => fullName(state, id)).join(", ") || "None";
 }

@@ -2,91 +2,137 @@ import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { Button } from "@astryxdesign/core/Button";
 import { Card } from "@astryxdesign/core/Card";
 import { Grid } from "@astryxdesign/core/Grid";
+import { Icon } from "@astryxdesign/core/Icon";
+import { IconButton } from "@astryxdesign/core/IconButton";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { Selector } from "@astryxdesign/core/Selector";
 import { Text } from "@astryxdesign/core/Text";
-import { useState } from "react";
-import { draftKey } from "../../lib/schema";
+import { useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { label } from "../controls/label";
 import type { EditorProps } from "../editor";
 import { PreviewFrame } from "../preview-frame";
-import { previewState } from "../store";
+import { fullName, previewState } from "../store";
 import { NoComponents } from "./focus";
 
-/** All previews side by side. Controls change the selected one. */
+const entrance =
+  "motion-safe:transition-[scale,opacity] motion-safe:duration-(--duration-fast-max) starting:scale-95 starting:opacity-0";
+
+/** A preview's border, in pixels, on both sides. */
+const BORDER = 4;
+/** Room for a preview, in pixels, also when its component is small. */
+const MIN_HEIGHT = 240;
+
+/** All previews side by side, or below each other when they need the width. Controls change the selected one. */
 export function CompareView({ state, dispatch }: EditorProps) {
-  const [isRemoving, setIsRemoving] = useState(false);
+  const [removing, setRemoving] = useState<number | null>(null);
+  // What each preview needs, and for which content. While the content is the same the width only grows: a
+  // component that needs less once it has more would otherwise keep switching between one and two columns.
+  const [sizes, setSizes] = useState<Record<number, { content: string; width: number; height: number }>>({});
+  const addButton = useRef<HTMLButtonElement>(null);
+  // Only previews you add come in with motion, not the ones that are here when the view opens.
+  const [firstNew, setFirstNew] = useState(Infinity);
   const { previews, selected, zoom } = state.workspace;
-  const choices = Object.entries(state.components).flatMap(([component, { name }]) => [
-    { value: draftKey(component, null), label: name, component, look: null },
-    ...Object.entries(state.looks[component] ?? {}).map(([look, saved]) => ({
-      value: draftKey(component, look),
-      label: `${name}: ${saved.name}`,
-      component,
-      look,
-    })),
-  ]);
+  const choices = Object.keys(state.components)
+    .map((value) => ({ value, label: fullName(state, value) }))
+    .sort((a, b) => a.label.localeCompare(b.label, "en"));
   if (choices.length === 0) return <NoComponents />;
 
-  const remove = () => {
-    setIsRemoving(false);
-    dispatch({ type: "count", count: previews.length - 2 });
+  const remove = (preview: number) => {
+    flushSync(() => {
+      setRemoving(null);
+      setFirstNew(Infinity);
+      dispatch({ type: "removePreview", preview });
+    });
+    addButton.current?.focus(); // the button that was clicked is gone
   };
-  // A preview also keeps drafts of components and looks it showed earlier.
-  const losesDrafts = previews.slice(-2).some(({ drafts }) => Object.keys(drafts).length > 0);
+  // An organism is a page section, so it always gets the full width.
+  const hasOrganism = previews.some(({ component }) => state.components[component]?.group === "organism");
+  const widest = Math.max(...previews.map((_, index) => (sizes[index]?.width ?? 0) * zoom + BORDER));
 
   return (
     <VStack gap={2} className="size-full">
       <HStack gap={2} hAlign="center">
-        <Button label="Add 2 previews" size="sm" onClick={() => dispatch({ type: "count", count: previews.length + 2 })} />
         <Button
-          label="Remove last 2"
+          ref={addButton}
+          label="Add preview"
           size="sm"
-          isDisabled={previews.length <= 2}
-          onClick={() => (losesDrafts ? setIsRemoving(true) : remove())}
+          onClick={() => {
+            setFirstNew(previews.length);
+            dispatch({ type: "addPreview" });
+          }}
         />
       </HStack>
       <VStack className="min-h-0 flex-1 overflow-auto">
-        <Grid columns={{ minWidth: 280, max: 2 }} gap={2} className="min-h-full auto-rows-[minmax(--spacing(72),1fr)]">
+        <Grid
+          columns={hasOrganism ? 1 : { minWidth: Math.max(280, widest), max: 2 }}
+          gap={2}
+          className="min-h-full auto-rows-auto"
+        >
           {previews.map((preview, index) => {
             const shown = previewState(state, preview);
             const isSelected = index === selected;
             const select = () => dispatch({ type: "select", preview: index });
+            const content = JSON.stringify([zoom, shown]);
+            // Tells previews of the same component apart.
+            const variant =
+              shown && state.components[shown.component].variants.length > 1 ? label(shown.variant) : undefined;
+            const name = `Preview ${index + 1}`;
             return (
               <Card
                 key={index}
                 role="group"
-                aria-label={`Preview ${index + 1}`}
+                aria-label={variant ? `${name}, ${variant}` : name}
                 aria-current={isSelected || undefined}
                 variant="transparent"
                 padding={0}
-                className={`overflow-hidden border-2 ${isSelected ? "border-accent" : "border-border"}`}
+                // Not overflow-hidden: the row would then ignore how tall the preview is.
+                className={`overflow-clip border-2 ${isSelected ? "border-accent" : "border-border"} ${index >= firstNew ? entrance : ""}`}
                 onPointerDown={select}
                 onFocus={select}
               >
                 <VStack className="size-full">
-                  <HStack gap={2} padding={2} vAlign="center" hAlign="between">
+                  <HStack gap={2} padding={2} vAlign="center">
                     <Selector
-                      label={`Component or look in preview ${index + 1}`}
+                      label={`Component in preview ${index + 1}`}
                       isLabelHidden
                       size="sm"
-                      options={choices.map(({ value, label }) => ({ value, label }))}
-                      value={draftKey(preview.component, preview.look)}
+                      options={choices}
+                      value={preview.component}
                       onChange={(value) => {
-                        const choice = choices.find((choice) => choice.value === value);
-                        if (!choice) return;
                         select();
-                        dispatch({ type: "show", component: choice.component, look: choice.look });
+                        dispatch({ type: "show", component: String(value) });
                       }}
                     />
+                    <Text type="supporting" maxLines={1} className="min-w-0 flex-1">
+                      {variant}
+                    </Text>
                     {isSelected && <Text type="supporting">Selected</Text>}
+                    {previews.length > 2 && (
+                      <IconButton
+                        label={`Remove preview ${index + 1}`}
+                        tooltip="Remove"
+                        size="sm"
+                        variant="ghost"
+                        icon={<Icon icon="close" />}
+                        // A preview also keeps drafts of components it showed earlier.
+                        onClick={() => (Object.keys(preview.drafts).length > 0 ? setRemoving(index) : remove(index))}
+                      />
+                    )}
                   </HStack>
-                  <VStack className="min-h-0 flex-1">
+                  <VStack className="flex-1" style={{ minHeight: Math.max(MIN_HEIGHT, (sizes[index]?.height ?? 0) * zoom) }}>
                     {shown && (
                       <PreviewFrame
-                        title={`Preview ${index + 1}: ${state.components[shown.component].name}`}
+                        title={`${name}: ${fullName(state, shown.component)}`}
                         state={shown}
                         zoom={zoom}
                         onSelect={select}
+                        onSize={({ width, currentHeight: height }) =>
+                          setSizes((sizes) => {
+                            const known = sizes[index]?.content === content ? sizes[index].width : 0;
+                            return { ...sizes, [index]: { content, width: Math.max(known, width), height } };
+                          })
+                        }
                       />
                     )}
                   </VStack>
@@ -97,12 +143,12 @@ export function CompareView({ state, dispatch }: EditorProps) {
         </Grid>
       </VStack>
       <AlertDialog
-        isOpen={isRemoving}
-        onOpenChange={setIsRemoving}
-        title="Remove the last 2 previews?"
-        description="They have changes that aren't saved as a look. You can't get those back."
-        actionLabel="Remove previews"
-        onAction={remove}
+        isOpen={removing !== null}
+        onOpenChange={() => setRemoving(null)}
+        title="Remove this preview?"
+        description="It has settings you changed. You can't get those back."
+        actionLabel="Remove preview"
+        onAction={() => removing !== null && remove(removing)}
       />
     </VStack>
   );

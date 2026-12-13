@@ -19,7 +19,6 @@ const style = (name: string, changes = {}) => JSON.stringify({ name, colors: { .
 
 const settings = (changes = {}) =>
   `export default ${JSON.stringify({
-    name: "Badge",
     group: "atom",
     variants: ["default"],
     settings: { size: { section: "layout", type: "select", options: ["small", "large"], default: "small" } },
@@ -27,8 +26,6 @@ const settings = (changes = {}) =>
     pairs: [["foreground", "background"]],
     ...changes,
   })};`;
-const look = (changes = {}) =>
-  JSON.stringify({ quiet: { name: "Quiet", variant: "default", settings: {}, ...changes } });
 const code = (className: string) => `export default () => <p className="${className}">Text</p>;`;
 
 type Files = Record<string, string | null>;
@@ -36,14 +33,14 @@ const badge: Files = {
   "components/badge/index.tsx": code("text-foreground"),
   "components/badge/settings.ts": settings(),
   "components/badge/docs.md": "# Badge",
-  "components/badge/looks.json": "{}",
+  "components/badge/component.json": `{"name":"Badge"}`,
 };
 /** Holds a Badge, and fills its own background. */
 const panel: Files = {
   "components/panel/index.tsx": `import Badge from "../badge";\nexport default () => <div className="bg-surface"><Badge /></div>;`,
-  "components/panel/settings.ts": settings({ name: "Panel", group: "molecule", pairs: [["foreground", "surface"]] }),
+  "components/panel/settings.ts": settings({ group: "molecule", pairs: [["foreground", "surface"]] }),
   "components/panel/docs.md": "# Panel",
-  "components/panel/looks.json": "{}",
+  "components/panel/component.json": `{"name":"Panel"}`,
 };
 const project: Files = { "package.json": `{"type":"module"}`, "styles/plain.json": style("Plain"), ...badge };
 
@@ -104,23 +101,27 @@ rule("a broken style", {
   fixed: { "styles/ink.json": style("Ink") },
 });
 
-// Looks
+// Names and variations
 
-for (const [name, changes, message, fixed] of [
-  ["a variant", { variant: "wide" }, /"Quiet" has the variant "wide".*Use one of: default\./, {}],
-  ["a setting", { settings: { tone: "red" } }, /has the setting "tone".*Use one of: size\./, {}],
-  ["a setting's value", { settings: { size: "huge" } }, /has "huge" for "size"/, { settings: { size: "large" } }],
-] as const) {
-  rule(`a look with ${name} that doesn't exist`, {
-    broken: { "components/badge/looks.json": look(changes) },
-    message: new RegExp(`^components/badge/looks\\.json: the look .*${message.source}`),
-    fixed: { "components/badge/looks.json": look(fixed) },
-  });
-}
-rule("looks.json isn't JSON", {
-  broken: { "components/badge/looks.json": "{" },
-  message: /^components\/badge\/looks\.json: is not valid JSON/,
-  fixed: { "components/badge/looks.json": look() },
+rule("a component has no name", {
+  broken: { "components/badge/component.json": "{}" },
+  message: /^components\/badge\/component\.json: has the wrong shape[^]*name/,
+  fixed: { "components/badge/component.json": badge["components/badge/component.json"] },
+});
+rule("a variation of something that doesn't exist", {
+  broken: { ...panel, "components/badge/component.json": `{"name":"Quiet","variationOf":"gone"}` },
+  message: /^components\/badge\/component\.json: is a variation of "gone", which doesn't exist\. Use one of: panel\./,
+  fixed: { "components/badge/component.json": `{"name":"Quiet","variationOf":"panel"}` },
+});
+rule("a variation of a variation", {
+  broken: {
+    ...panel,
+    ...Object.fromEntries(Object.entries(badge).map(([file, content]) => [file.replace("badge", "loud"), content])),
+    "components/badge/component.json": `{"name":"Quiet","variationOf":"panel"}`,
+    "components/loud/component.json": `{"name":"Loud","variationOf":"badge"}`,
+  },
+  message: /^components\/loud\/component\.json: is a variation of "badge", which is a variation itself\. Use one of: panel\./,
+  fixed: { "components/loud/component.json": `{"name":"Loud","variationOf":"panel"}` },
 });
 
 // Imports
@@ -136,6 +137,11 @@ for (const source of [
     fixed: { "components/badge/index.tsx": `import { useState } from "react";` },
   });
 }
+rule("something from the editor", {
+  broken: { "components/badge/icons/dot.tsx": `import { SunIcon } from "../../../editor/icons";` },
+  message: /^components\/badge\/icons\/dot\.tsx: imports from the editor/,
+  fixed: { "components/badge/icons/dot.tsx": `import type { Mode } from "../../../lib/schema";` },
+});
 rule("a larger component, also from a deeper folder", {
   broken: { ...panel, "components/badge/icons/dot.tsx": `import Panel from "../../panel";` },
   message: /^components\/badge\/icons\/dot\.tsx: imports "panel", which is larger \(molecule\) than "badge" \(atom\)/,
@@ -235,7 +241,7 @@ rule("text in a colour that is only declared as a background", {
 // Contrast: #777777 is 4.48:1 on white, and #767676 is 4.54:1.
 
 rule("a style with too little contrast, in one mode, for every component that needs it", {
-  broken: { ...panel, "styles/plain.json": style("Plain", { foreground: { light: "#777777", dark: "#ffffff" } }), "components/panel/settings.ts": settings({ name: "Panel", group: "molecule" }), "components/panel/index.tsx": code("") },
+  broken: { ...panel, "styles/plain.json": style("Plain", { foreground: { light: "#777777", dark: "#ffffff" } }), "components/panel/settings.ts": settings({ group: "molecule" }), "components/panel/index.tsx": code("") },
   message: /^styles\/plain\.json: `foreground` text on `background` is 4\.47:1 in light mode \(#777777 on #ffffff\), but needs 4\.5:1\..*Used by: Badge, Panel\.$/,
   fixed: { "styles/plain.json": style("Plain", { foreground: { light: "#767676", dark: "#ffffff" } }) },
 });
@@ -249,7 +255,7 @@ test("the command passes without components, and fails with every problem it fou
   };
   const empty = run({});
   assert.equal(empty.status, 0, empty.stderr);
-  const broken = run({ ...project, "components/badge/docs.md": null, "components/badge/looks.json": null });
+  const broken = run({ ...project, "components/badge/docs.md": null, "components/badge/component.json": null });
   assert.equal(broken.status, 1);
-  assert.match(broken.stderr, /docs\.md: is missing[^]*looks\.json: is missing/);
+  assert.match(broken.stderr, /docs\.md: is missing[^]*component\.json: is missing/);
 });

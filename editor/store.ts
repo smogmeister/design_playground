@@ -1,15 +1,14 @@
 import {
-  draftKey,
+  DEFAULT_STYLE,
   isValidSetting,
   nameSchema,
   own,
   styleSchema,
-  toId,
   zoomLimits,
   type ColorToken,
   type Components,
+  type ComponentInfo,
   type ComponentSettings,
-  type Looks,
   type Mode,
   type Preview,
   type PreviewState,
@@ -29,21 +28,23 @@ import { mergeValues, styleVars } from "../lib/style-vars";
 export type EditorState = {
   components: Components;
   styles: Styles;
-  /** By component id, then look id. */
-  looks: Record<string, Looks>;
+  /** Names, by component id. A component without a component.json is not in here. */
+  info: Record<string, ComponentInfo>;
   workspace: Workspace;
   /** What the workspace's "system" mode means on this computer right now. Never saved. */
   systemMode: Mode;
+  /** The selected preview before and after the last reset, so it can be undone. Never saved. */
+  lastReset?: { before: Preview; after: Preview };
 };
 
-/** Setup and look actions apply to the selected preview. Names that are blank or too long are ignored. */
+/** Setup actions apply to the selected preview. Names that are blank or too long are ignored. */
 export type Action =
-  // Files. Anything left out stays as it is; a style that is null no longer exists on disk.
+  // Files. Anything left out stays as it is; a style or info that is null no longer exists on disk.
   | {
       type: "load";
       components?: Components;
       styles?: Record<string, Style | null>;
-      looks?: Record<string, Looks>;
+      info?: Record<string, ComponentInfo | null>;
       workspace?: Workspace;
     }
   // Toolbar
@@ -55,32 +56,31 @@ export type Action =
   | { type: "zoom"; zoom: number }
   // Previews
   | { type: "select"; preview: number }
-  | { type: "show"; component: string; look: string | null }
-  | { type: "count"; count: number }
+  | { type: "show"; component: string }
+  | { type: "addPreview" } // a copy of the selected one
+  | { type: "removePreview"; preview: number } // ignored for the last two
   // Setup
-  | { type: "variant"; variant: string }
+  | { type: "variant"; variant: string; component?: string } // without a component: the one the preview shows
   | { type: "setting"; name: string; value: SettingValue }
   | { type: "state"; state: string }
   | { type: "resetDraft" }
-  // Looks
-  | { type: "saveLook"; name: string }
-  | { type: "updateLook" }
-  | { type: "renameLook"; component: string; look: string; name: string }
-  | { type: "deleteLook"; component: string; look: string }
-  // Styles. The new id is toId(name, Object.keys(styles), "style").
-  | { type: "createStyle"; name: string } // starts as a copy of the active style
-  | { type: "duplicateStyle"; style: string; name: string }
+  | { type: "undoReset" } // ignored once the preview has changed again
+  // Components
+  | { type: "renameComponent"; component: string; name: string }
+  // These two follow after the server has copied or removed the folder. Use Saver's copy() and remove().
+  | { type: "addVariation"; id: string; from: string; info: ComponentInfo }
+  | { type: "removeVariation"; component: string }
+  // Styles
+  | { type: "addStyle"; id: string; from: string; name: string } // a copy. Get the id from Saver's newStyleId().
   | { type: "renameStyle"; style: string; name: string }
   | { type: "editStyle"; style: string; values: StyleValues }
   | { type: "renameColor"; style: string; color: ColorToken; name: string } // blank brings back the default name
   | { type: "deleteStyle"; style: string }; // ignored for the active style
 
-const DEFAULT_STYLE = "warm-neutral";
-
 export const emptyState: EditorState = {
   components: {},
   styles: {},
-  looks: {},
+  info: {},
   workspace: {
     view: "focus",
     grid: { group: "atom" },
@@ -94,6 +94,10 @@ export const emptyState: EditorState = {
 };
 
 export function reducer(state: EditorState, action: Action): EditorState {
+  return showSelectedInGrid(reduce(state, action));
+}
+
+function reduce(state: EditorState, action: Action): EditorState {
   switch (action.type) {
     case "load":
       return load(state, action);
@@ -101,10 +105,15 @@ export function reducer(state: EditorState, action: Action): EditorState {
     case "view":
       return setWorkspace(state, {
         view: action.view,
-        ...(action.view === "compare" && { previews: evenPreviews(state.workspace) }),
+        ...(action.view === "compare" && { previews: atLeastTwo(state.workspace.previews) }),
       });
-    case "grid":
-      return setWorkspace(state, { view: "grid", grid: action.target });
+    case "grid": {
+      const next = setWorkspace(state, { view: "grid", grid: action.target });
+      const shown = gridComponents(next);
+      // Controls change the selected preview, so it has to be one that Grid shows.
+      const selected = next.workspace.previews[next.workspace.selected]?.component;
+      return shown.length === 0 || shown.includes(selected) ? next : reduce(next, { type: "show", component: shown[0] });
+    }
     case "activeStyle":
       return own(state.styles, action.style) ? setWorkspace(state, { activeStyle: action.style }) : state;
     case "mode":
@@ -119,28 +128,32 @@ export function reducer(state: EditorState, action: Action): EditorState {
     case "show":
       return setPreview(state, (preview) => {
         const component = own(state.components, action.component);
-        if (!component || (action.look !== null && !findLook(state, action.component, action.look))) return preview;
+        if (!component) return preview;
         return {
           ...preview,
           component: action.component,
-          look: action.look,
           state: preview.component === action.component ? preview.state : component.states[0],
         };
       });
-    case "count": {
+    case "addPreview": {
       const { previews, selected } = state.workspace;
-      if (!previews[selected]) return state;
-      const count = Math.max(2, 2 * Math.ceil(action.count / 2));
-      const added = Array<Preview>(Math.max(0, count - previews.length)).fill(previews[selected]);
+      return previews[selected] ? setWorkspace(state, { previews: [...previews, previews[selected]] }) : state;
+    }
+    case "removePreview": {
+      const { previews, selected } = state.workspace;
+      if (previews.length <= 2 || !previews[action.preview]) return state;
       return setWorkspace(state, {
-        previews: [...previews.slice(0, count), ...added],
-        selected: Math.min(selected, count - 1),
+        previews: previews.toSpliced(action.preview, 1),
+        selected: action.preview < selected ? selected - 1 : Math.min(selected, previews.length - 2),
       });
     }
 
     case "variant":
-      return editSetup(state, (setup, component) =>
-        component.variants.includes(action.variant) ? { ...setup, variant: action.variant } : setup,
+      return editSetup(
+        state,
+        (setup, component) =>
+          component.variants.includes(action.variant) ? { ...setup, variant: action.variant } : setup,
+        action.component,
       );
     case "setting":
       return editSetup(state, (setup) => ({ ...setup, settings: { ...setup.settings, [action.name]: action.value } }));
@@ -150,51 +163,45 @@ export function reducer(state: EditorState, action: Action): EditorState {
           ? { ...preview, state: action.state }
           : preview,
       );
-    case "resetDraft":
-      return setPreview(state, (preview) => withoutDraft(preview, draftKey(preview.component, preview.look)));
+    case "resetDraft": {
+      const reset = setPreview(state, (preview) => withoutDraft(preview, preview.component));
+      const [before, after] = [state, reset].map(({ workspace }) => workspace.previews[workspace.selected]);
+      return reset === state ? state : { ...reset, lastReset: { before, after } };
+    }
+    case "undoReset":
+      return canUndoReset(state) ? setPreview(state, () => state.lastReset!.before) : state;
 
-    case "saveLook": {
+    case "renameComponent": {
       const name = nameSchema.safeParse(action.name);
-      const preview = state.workspace.previews[state.workspace.selected];
-      const setup = preview && currentSetup(state, preview);
-      if (!name.success || !setup) return state;
-      const look = toId(name.data, Object.keys(own(state.looks, preview.component) ?? {}), "look");
-      const saved = setLook(state, preview.component, look, { name: name.data, ...setup });
-      // A draft may be left over from a look with the same id that was deleted outside the app.
-      const cleared = removeDrafts(saved, draftKey(preview.component, look));
-      return setPreview(cleared, (current) => ({ ...current, look }));
+      if (!name.success || !own(state.components, action.component)) return state;
+      return setInfo(state, action.component, { ...own(state.info, action.component), name: name.data });
     }
-    case "updateLook": {
-      const preview = state.workspace.previews[state.workspace.selected];
-      if (!preview || preview.look === null) return state;
-      const key = draftKey(preview.component, preview.look);
-      const look = findLook(state, preview.component, preview.look);
-      const setup = currentSetup(state, preview);
-      if (!look || !setup || !own(preview.drafts, key)) return state;
-      const updated = setLook(state, preview.component, preview.look, { name: look.name, ...setup });
-      return setPreview(updated, (current) => withoutDraft(current, key));
-    }
-    case "renameLook": {
-      const name = nameSchema.safeParse(action.name);
-      const look = findLook(state, action.component, action.look);
-      return name.success && look ? setLook(state, action.component, action.look, { ...look, name: name.data }) : state;
-    }
-    case "deleteLook": {
-      if (!findLook(state, action.component, action.look)) return state;
-      const { [action.look]: _, ...rest } = state.looks[action.component];
-      const deleted = { ...state, looks: { ...state.looks, [action.component]: rest } };
-      const cleared = removeDrafts(deleted, draftKey(action.component, action.look));
-      return setWorkspace(cleared, {
-        previews: cleared.workspace.previews.map((preview) =>
-          preview.component === action.component && preview.look === action.look ? { ...preview, look: null } : preview,
-        ),
+    case "addVariation": {
+      const { id, from, info } = action;
+      const component = own(state.components, from);
+      if (!component) return state;
+      const added = { ...setInfo(state, id, info), components: { ...state.components, [id]: component } };
+      // Starts with the changes you see on the component it was made from, and none of an earlier one with this id.
+      const shown = setPreview(removeDrafts(added, id), (preview) => {
+        const draft = own(preview.drafts, from);
+        return draft ? { ...preview, drafts: { ...preview.drafts, [id]: draft } } : preview;
       });
+      return reducer(shown, { type: "show", component: id });
+    }
+    case "removeVariation": {
+      const { [action.component]: _, ...components } = state.components;
+      const { [action.component]: __, ...info } = state.info;
+      const moved = { ...state, components };
+      const repaired = { ...moved, workspace: repairWorkspace(moved) }; // needs the info to find the component it belongs to
+      return removeDrafts({ ...repaired, info }, action.component);
     }
 
-    case "createStyle":
-      return addStyle(state, action.name, state.workspace.activeStyle);
-    case "duplicateStyle":
-      return addStyle(state, action.name, action.style);
+    case "addStyle": {
+      const name = nameSchema.safeParse(action.name);
+      const source = own(state.styles, action.from);
+      if (!name.success || !source || own(state.styles, action.id)) return state;
+      return setStyle(state, action.id, { ...source, name: name.data });
+    }
     case "renameStyle": {
       const name = nameSchema.safeParse(action.name);
       const style = own(state.styles, action.style);
@@ -228,27 +235,57 @@ export function reducer(state: EditorState, action: Action): EditorState {
 
 // Reading
 
-/** What a preview shows: its draft, else its look, else the component's defaults. Undefined for an unknown component. */
-export function currentSetup(state: EditorState, preview: Pick<Preview, "component" | "look" | "drafts">): Setup | undefined {
-  const component = own(state.components, preview.component);
-  const draft = own(preview.drafts, draftKey(preview.component, preview.look));
-  return component && (draft ? fitSetup(component, draft) : savedSetup(state, component, preview));
+/** A component's own name, or its id when it has none. */
+export function nameOf({ info }: EditorState, component: string): string {
+  return own(info, component)?.name ?? component;
 }
 
-/** Whether a preview has changes of its own. A draft that matches its look or the defaults is dropped, so this means "differs". */
+/** The name to use where a variation isn't listed under its component: "Card: Quiet". */
+export function fullName(state: EditorState, component: string): string {
+  const parent = parentOf(state, component);
+  return parent === undefined ? nameOf(state, component) : `${nameOf(state, parent)}: ${nameOf(state, component)}`;
+}
+
+/** The component that this one is a variation of. Undefined when that one is gone, or is a variation itself. */
+export function parentOf({ components, info }: EditorState, component: string): string | undefined {
+  const parent = own(info, component)?.variationOf;
+  return parent !== undefined && own(components, parent) && own(info, parent)?.variationOf === undefined ? parent : undefined;
+}
+
+/** What a preview shows: its draft, else the component's defaults. Undefined for an unknown component. */
+export function currentSetup(state: EditorState, preview: Pick<Preview, "component" | "drafts">): Setup | undefined {
+  const component = own(state.components, preview.component);
+  return component && fitSetup(component, own(preview.drafts, preview.component) ?? defaultSetup(component));
+}
+
+/** Whether a preview has changes of its own. A draft that matches the defaults is dropped, so this means "differs". */
 export function hasDraft(preview: Preview): boolean {
-  return own(preview.drafts, draftKey(preview.component, preview.look)) !== undefined;
+  return own(preview.drafts, preview.component) !== undefined;
+}
+
+/** Whether the selected preview is still as Reset left it. */
+export function canUndoReset({ workspace, lastReset }: EditorState): boolean {
+  return lastReset !== undefined && lastReset.after === workspace.previews[workspace.selected];
+}
+
+/** The components that Grid shows. A variation stands for the component it belongs to. */
+export function gridComponents(state: EditorState): string[] {
+  const { grid } = state.workspace;
+  const ids = Object.keys(state.components);
+  if ("group" in grid) return ids.filter((id) => state.components[id].group === grid.group);
+  const original = parentOf(state, grid.component) ?? grid.component;
+  return [original, ...ids.filter((id) => parentOf(state, id) === original)];
 }
 
 /** Light or dark, also when the workspace follows the system. */
-function currentMode({ workspace, systemMode }: EditorState): Mode {
+export function currentMode({ workspace, systemMode }: EditorState): Mode {
   return workspace.mode === "system" ? systemMode : workspace.mode;
 }
 
 /** The complete state to send to a preview iframe. Grid passes previews that are not in the workspace. */
 export function previewState(
   state: EditorState,
-  preview: Pick<Preview, "component" | "look" | "drafts" | "state">,
+  preview: Pick<Preview, "component" | "drafts" | "state">,
 ): PreviewState | undefined {
   const component = own(state.components, preview.component);
   const setup = currentSetup(state, preview);
@@ -269,10 +306,10 @@ export function previewState(
 // Repair
 
 /**
- * Points a workspace away from things that no longer exist. Drafts are kept even when their component or
- * look is gone, because a file that is broken for a moment must not cost you your changes.
+ * Points a workspace away from things that no longer exist. Drafts are kept even when their component is
+ * gone, because a file that is broken for a moment must not cost you your changes.
  */
-export function repairWorkspace({ components, styles, looks, workspace }: EditorState): Workspace {
+export function repairWorkspace({ components, info, styles, workspace }: EditorState): Workspace {
   const [firstComponent] = Object.keys(components);
   let { grid, activeStyle, previews } = workspace;
 
@@ -281,22 +318,23 @@ export function repairWorkspace({ components, styles, looks, workspace }: Editor
   }
   // With no components there is nothing to point at instead.
   if (firstComponent !== undefined) {
-    if ("component" in grid && !own(components, grid.component)) grid = { group: "atom" };
-    if (previews.length === 0) previews = [{ component: firstComponent, look: null, state: "", drafts: {} }];
+    /** A variation that is gone gives way to the component it belonged to. */
+    const existing = (id: string) => [id, own(info, id)?.variationOf].find((id) => id !== undefined && own(components, id));
+    if ("component" in grid) {
+      const component = existing(grid.component);
+      grid = component === undefined ? { group: "atom" } : { component };
+    }
+    if (previews.length === 0) previews = [{ component: firstComponent, state: "", drafts: {} }];
     previews = previews.map((preview) => {
-      const component = own(components, preview.component) ? preview.component : firstComponent;
-      const look =
-        component === preview.component && preview.look !== null && own(own(looks, component) ?? {}, preview.look)
-          ? preview.look
-          : null;
+      const component = existing(preview.component) ?? firstComponent;
       const { states } = components[component];
-      return { ...preview, component, look, state: states.includes(preview.state) ? preview.state : states[0] };
+      return { ...preview, component, state: states.includes(preview.state) ? preview.state : states[0] };
     });
   }
 
   const selected = Math.min(workspace.selected, Math.max(0, previews.length - 1));
   const repaired = { ...workspace, grid, activeStyle, previews, selected };
-  if (repaired.view === "compare") repaired.previews = evenPreviews(repaired);
+  if (repaired.view === "compare") repaired.previews = atLeastTwo(previews);
   return same(repaired, workspace) ? workspace : repaired;
 }
 
@@ -308,11 +346,16 @@ function load(state: EditorState, files: Extract<Action, { type: "load" }>): Edi
     if (style) styles[id] = style;
     else delete styles[id];
   }
+  const info = { ...state.info };
+  for (const [id, value] of Object.entries(files.info ?? {})) {
+    if (value) info[id] = value;
+    else delete info[id];
+  }
   const loaded = {
     ...state,
     components: files.components ?? state.components,
     styles,
-    looks: { ...state.looks, ...files.looks },
+    info,
     workspace: files.workspace ?? state.workspace,
   };
   return { ...loaded, workspace: repairWorkspace(loaded) };
@@ -331,34 +374,30 @@ function setPreview(state: EditorState, change: (preview: Preview) => Preview): 
   return changed === previews[selected] ? state : setWorkspace(state, { previews: previews.with(selected, changed) });
 }
 
-/** Compare always shows an even number, so an odd one gets a copy of the selected preview. */
-function evenPreviews({ previews, selected }: Workspace): Preview[] {
-  return previews.length % 2 === 1 ? [...previews, previews[selected]] : previews;
+/** Compare needs something to compare with, so a single preview gets a copy. */
+function atLeastTwo(previews: Preview[]): Preview[] {
+  return previews.length === 1 ? [...previews, ...previews] : previews;
 }
 
-function findLook(state: EditorState, component: string, look: string) {
-  return own(own(state.looks, component) ?? {}, look);
+/** Grid follows the selected component, or Controls would change one you can't see. An empty group stays empty. */
+function showSelectedInGrid(state: EditorState): EditorState {
+  const { view, previews, selected } = state.workspace;
+  const component = previews[selected]?.component;
+  if (view !== "grid" || component === undefined) return state;
+  const shown = gridComponents(state);
+  return shown.length === 0 || shown.includes(component) ? state : setWorkspace(state, { grid: { component } });
 }
 
-function setLook(state: EditorState, component: string, look: string, value: Looks[string]): EditorState {
-  if (same(value, findLook(state, component, look))) return state;
-  return { ...state, looks: { ...state.looks, [component]: { ...own(state.looks, component), [look]: value } } };
+function setInfo(state: EditorState, id: string, info: ComponentInfo): EditorState {
+  return same(info, own(state.info, id)) ? state : { ...state, info: { ...state.info, [id]: info } };
 }
 
 function setStyle(state: EditorState, id: string, style: Style): EditorState {
   return same(style, own(state.styles, id)) ? state : { ...state, styles: { ...state.styles, [id]: style } };
 }
 
-function addStyle(state: EditorState, name: string, from: string): EditorState {
-  const parsed = nameSchema.safeParse(name);
-  const source = own(state.styles, from);
-  if (!parsed.success || !source) return state;
-  return setStyle(state, toId(parsed.data, Object.keys(state.styles), "style"), { ...source, name: parsed.data });
-}
-
-function savedSetup(state: EditorState, component: ComponentSettings, preview: Pick<Preview, "component" | "look">): Setup {
-  const look = preview.look === null ? undefined : findLook(state, preview.component, preview.look);
-  return fitSetup(component, look ?? { variant: component.variants[0], settings: {} });
+function defaultSetup(component: ComponentSettings): Setup {
+  return { variant: component.variants[0], settings: {} };
 }
 
 /** Drops what the component no longer has, and settings that equal their default. */
@@ -374,16 +413,20 @@ function fitSetup(component: ComponentSettings, { variant, settings }: Setup): S
   };
 }
 
-/** Writes the change to the selected preview's draft. A draft that ends up changing nothing is removed. */
-function editSetup(state: EditorState, change: (setup: Setup, component: ComponentSettings) => Setup): EditorState {
+/** Writes the change to a draft in the selected preview. A draft that ends up changing nothing is removed. */
+function editSetup(
+  state: EditorState,
+  change: (setup: Setup, component: ComponentSettings) => Setup,
+  id?: string,
+): EditorState {
   return setPreview(state, (preview) => {
-    const component = own(state.components, preview.component);
-    const setup = currentSetup(state, preview);
+    const key = id ?? preview.component;
+    const component = own(state.components, key);
+    const setup = currentSetup(state, { ...preview, component: key });
     if (!component || !setup) return preview;
     const changed = fitSetup(component, change(setup, component));
     if (same(changed, setup)) return preview;
-    const key = draftKey(preview.component, preview.look);
-    if (same(changed, savedSetup(state, component, preview))) return withoutDraft(preview, key);
+    if (same(changed, defaultSetup(component))) return withoutDraft(preview, key);
     return { ...preview, drafts: { ...preview.drafts, [key]: changed } };
   });
 }

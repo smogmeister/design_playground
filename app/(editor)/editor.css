@@ -12,3 +12,49 @@
 
 @source "./**/*.tsx";
 @source "../../editor/**/*.tsx";
+
+/* Every transition class without a duration or curve of its own gets Astryx's. */
+@theme {
+  --default-transition-duration: var(--duration-fast);
+  --default-transition-timing-function: var(--ease-standard);
+}
+
+/* Astryx only moves a modal's panel, and only when it opens. Touch screens are left out, because its alert
+   dialogs have their own motion there. Here and not in ivoryTheme.ts, for @starting-style. ModalPresence keeps a modal's content until the fade is over. */
+@layer components {
+  @media (prefers-reduced-motion: no-preference) and (pointer: fine) {
+    .astryx-dialog,
+    .astryx-dialog::backdrop {
+      transition: opacity, display, overlay;
+      transition-duration: var(--duration-exit);
+      transition-timing-function: var(--ease-standard);
+      transition-behavior: allow-discrete;
+    }
+    .astryx-dialog::backdrop {
+      opacity: 0;
+    }
+    .astryx-dialog[open]::backdrop {
+      opacity: 1;
+      transition-duration: var(--duration-medium-min);
+    }
+    @starting-style {
+      .astryx-dialog[open]::backdrop {
+        opacity: 0;
+      }
+    }
+  }
+
+  /* So a second click can't submit a modal that is fading out. */
+  .astryx-dialog:not([open]) {
+    pointer-events: none;
+  }
+}
+
+/* The editor sets this while the mode changes, so borders and text don't fade while the rest jumps.
+   The mode button's icons still turn. */
+[data-applying],
+[data-applying] :not([data-keeps-motion]),
+[data-applying] ::before,
+[data-applying] ::after {
+  transition: none !important;
+}

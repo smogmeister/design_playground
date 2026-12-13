@@ -1,8 +1,8 @@
 "use client";
 
-import { Component, useEffect, useState, type ComponentType, type ReactNode } from "react";
+import { Component, useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import type { PreviewState, ToEditor, ToPreview } from "../../../lib/schema";
+import type { PreviewSize, PreviewState, ToEditor, ToPreview } from "../../../lib/schema";
 import { components } from "../../../lib/settings";
 
 type PreviewComponent = ComponentType<Record<string, unknown>>;
@@ -14,11 +14,10 @@ type Shown = { state: PreviewState; Content: PreviewComponent } | { error: unkno
 
 export default function PreviewPage() {
   const [shown, setShown] = useState<Shown>();
+  const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let latest: PreviewState;
-    const send = (message: ToEditor) => window.parent.postMessage(message, location.origin);
-
     const onMessage = async (event: MessageEvent<ToPreview>) => {
       if (event.source !== window.parent || event.origin !== location.origin || event.data?.type !== "state") return;
       const { state } = event.data;
@@ -58,6 +57,15 @@ export default function PreviewPage() {
     // the editor for the state once more, so the new component shows up without a reload.
   }, [loaders]);
 
+  // The first call comes right away, later ones when a font arrives or the frame changes size.
+  useEffect(() => {
+    const element = box.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() => send({ type: "size", size: measure(element) }));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [shown]);
+
   if (!shown) return null;
   if ("error" in shown) return <ErrorMessage error={shown.error} />;
 
@@ -68,8 +76,28 @@ export default function PreviewPage() {
     </ErrorBoundary>
   );
   // An organism is a page section, so it gets the full width. Smaller components sit in the middle.
-  if (components[state.component]?.group === "organism") return content;
-  return <div className="grid min-h-dvh grid-cols-1 place-items-center p-6">{content}</div>;
+  const isOrganism = components[state.component]?.group === "organism";
+  return (
+    <div ref={box} className={isOrganism ? undefined : "grid min-h-dvh grid-cols-1 place-items-center p-6"}>
+      {content}
+    </div>
+  );
+}
+
+function send(message: ToEditor) {
+  window.parent.postMessage(message, location.origin);
+}
+
+/** Lets go of the frame's size for a moment. Nothing is painted in between. */
+function measure(element: HTMLElement): PreviewSize {
+  const { scrollX, scrollY } = window;
+  element.style.minHeight = "0";
+  const currentHeight = Math.ceil(element.getBoundingClientRect().height);
+  element.style.width = "max-content";
+  const { width, height } = element.getBoundingClientRect();
+  element.style.minHeight = element.style.width = "";
+  window.scrollTo(scrollX, scrollY); // a page that gets shorter loses its scroll position
+  return { width: Math.ceil(width), height: Math.ceil(height), currentHeight };
 }
 
 async function load(component: string): Promise<PreviewComponent> {

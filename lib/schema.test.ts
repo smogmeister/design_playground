@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
+  checkComponents,
+  componentInfoSchema,
   componentSettingsSchema,
-  looksSchema,
   saveBodySchema,
   styleSchema,
   toId,
@@ -23,18 +24,30 @@ test("names turn into safe ids", () => {
 });
 
 test("taken names get the next free number", () => {
-  assert.equal(toId("Quiet", ["quiet"], "look"), "quiet-2");
-  assert.equal(toId("Quiet", ["quiet", "quiet-2"], "look"), "quiet-3");
+  assert.equal(toId("Quiet", ["quiet"], "component"), "quiet-2");
+  assert.equal(toId("Quiet", ["quiet", "quiet-2"], "component"), "quiet-3");
 });
 
 test("names with no Latin letters fall back", () => {
   assert.equal(toId("温かい", [], "style"), "style");
-  assert.equal(toId("🔥", ["look"], "look"), "look-2");
+  assert.equal(toId("🔥", ["component"], "component"), "component-2");
 });
 
 test("names Windows reserves for devices are avoided", () => {
   assert.equal(toId("Con", [], "style"), "con-2");
   assert.equal(toId("console", [], "style"), "console");
+});
+
+test("a component with broken settings or an unusable folder name is named and left out", () => {
+  const good = { group: "atom", variants: ["default"], settings: {}, states: ["default"], pairs: [] };
+  const { states: _, ...stateless } = good;
+  const { components, broken } = checkComponents({ good, stateless, Hero: good, con: good, empty: undefined });
+  assert.deepEqual(components, { good });
+  assert.deepEqual(
+    broken.map(({ path }) => path),
+    ["components/stateless/settings.ts", "components/Hero", "components/con", "components/empty/settings.ts"],
+  );
+  assert.match(broken[0].detail, /states/);
 });
 
 test("Warm Neutral is a valid style, and every colour is required", () => {
@@ -58,7 +71,6 @@ test("CSS injection in colours, fonts and numbers is rejected", () => {
 });
 
 const settings = {
-  name: "Card",
   group: "molecule",
   variants: ["stacked", "side-by-side"],
   settings: {
@@ -84,13 +96,12 @@ const workspace: Workspace = {
   zoom: 1,
   selected: 1,
   previews: [
-    { component: "card", look: null, state: "default", drafts: { card: { variant: "stacked", settings: { padding: "lg" } } } },
+    { component: "card", state: "default", drafts: { card: { variant: "stacked", settings: { padding: "lg" } } } },
     {
-      component: "card",
-      look: "quiet",
+      component: "card-quiet",
       state: "default",
       drafts: {
-        "card/quiet": { variant: "side-by-side", settings: {} },
+        "card-quiet": { variant: "side-by-side", settings: {} },
       },
     },
   ],
@@ -103,14 +114,20 @@ test("the workspace from ARCHITECTURE.md is valid, and unsafe keys are not", () 
   assert.ok(!accepts(workspaceSchema, { ...workspace, previews: [{ ...workspace.previews[0], drafts }] }));
 });
 
-test("a workspace saved with the removed width still loads, without it", () => {
-  assert.deepEqual(workspaceSchema.parse({ ...workspace, width: "phone" }), workspace);
+test("a workspace saved with the removed width and looks still loads, without them", () => {
+  const previews = workspace.previews.map((preview) => ({ ...preview, look: null }));
+  assert.deepEqual(workspaceSchema.parse({ ...workspace, previews, width: "phone" }), workspace);
 });
 
-test("looks and drafts saved with the removed style overrides still load, without them", () => {
-  const quiet = { name: "Quiet", variant: "stacked", settings: {} };
+test("a component needs a name, and can only be a variation of a safe id", () => {
+  assert.ok(accepts(componentInfoSchema, { name: "Card" }));
+  assert.ok(accepts(componentInfoSchema, { name: "Quiet", variationOf: "card" }));
+  assert.ok(!accepts(componentInfoSchema, { name: " " }));
+  assert.ok(!accepts(componentInfoSchema, { name: "Quiet", variationOf: "../card" }));
+});
+
+test("drafts saved with the removed style overrides still load, without them", () => {
   const overrides = { "": { style: "example" } };
-  assert.deepEqual(looksSchema.parse({ quiet: { ...quiet, overrides } }), { quiet });
   const [card] = workspace.previews;
   const previews = [{ ...card, drafts: { card: { ...card.drafts.card, overrides } } }];
   assert.deepEqual(workspaceSchema.parse({ ...workspace, previews }).previews, [card]);

@@ -7,12 +7,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { emptyState } from "../editor/store";
-import { deleteStyle, readFiles, saveLooks, saveStyle, saveWorkspace, type Answer } from "./files";
-import type { Setup, Style, Workspace } from "./schema";
+import { copyComponent, deleteComponent, deleteStyle, readFiles, saveComponent, saveStyle, saveWorkspace, type Answer } from "./files";
+import type { Style, Workspace } from "./schema";
 
 const warmNeutral: Style = JSON.parse(fs.readFileSync(new URL("../styles/warm-neutral.json", import.meta.url), "utf8"));
 const workspace: Workspace = emptyState.workspace;
-const setup: Setup = { variant: "default", settings: {} };
 const missing = { data: null, fingerprint: null };
 
 // The module works in the current folder, so every test gets its own empty one.
@@ -48,23 +47,23 @@ function snapshot() {
 }
 
 test("nothing stored yet is not an error", () => {
-  assert.deepEqual(readFiles(), { styles: {}, looks: { button: missing }, workspace: missing });
+  assert.deepEqual(readFiles(), { styles: {}, components: { button: missing }, workspace: missing });
   fs.rmSync("styles", { recursive: true });
   fs.rmSync("components", { recursive: true });
-  assert.deepEqual(readFiles(), { styles: {}, looks: {}, workspace: missing });
+  assert.deepEqual(readFiles(), { styles: {}, components: {}, workspace: missing });
 });
 
 test("what is saved can be read back, with the same fingerprint", () => {
   const style = fingerprintOf(saveStyle("warm-neutral", { base: null, data: warmNeutral }));
-  const looks = fingerprintOf(saveLooks("button", { base: null, data: { quiet: { name: "Quiet", ...setup } } }));
+  const name = fingerprintOf(saveComponent("button", { base: null, data: { name: "Button" } }));
   const open = fingerprintOf(saveWorkspace({ base: null, data: workspace }));
   assert.deepEqual(readFiles(), {
     styles: { "warm-neutral": { data: warmNeutral, fingerprint: style } },
-    looks: { button: { data: { quiet: { name: "Quiet", ...setup } }, fingerprint: looks } },
+    components: { button: { data: { name: "Button" }, fingerprint: name } },
     workspace: { data: workspace, fingerprint: open },
   });
   assert.deepEqual(snapshot().map(([file]) => file), [
-    join("components", "button", "looks.json"),
+    join("components", "button", "component.json"),
     join("styles", "warm-neutral.json"),
     "workspace.json",
   ]);
@@ -104,9 +103,9 @@ test("unsafe ids and unknown components are refused", () => {
   for (const id of ["../x", "..\\x", "a/b", "C:x", "X", "x.json", "", ".", "con", "nul", "x".repeat(61), "x\0"]) {
     assert.equal(saveStyle(id, { base: null, data: warmNeutral }).status, 404, id);
     assert.equal(deleteStyle(id, { base: null }).status, 404, id);
-    assert.equal(saveLooks(id, { base: null, data: {} }).status, 404, id);
+    assert.equal(saveComponent(id, { base: null, data: { name: "X" } }).status, 404, id);
   }
-  assert.equal(saveLooks("card", { base: null, data: {} }).status, 404);
+  assert.equal(saveComponent("card", { base: null, data: { name: "Card" } }).status, 404);
   assert.deepEqual(snapshot(), []);
   assert.ok(!fs.existsSync("../x.json"));
 });
@@ -120,6 +119,15 @@ test("a style is deleted only from its current version", () => {
   });
   assert.deepEqual(deleteStyle("plain", { base }), { status: 200, body: { fingerprint: null } });
   assert.deepEqual(deleteStyle("plain", { base }), { status: 404, body: { error: "unknown" } });
+});
+
+test("a deleted style goes to the trash, next to an earlier one with the same id", () => {
+  for (const trashed of [["plain.json"], ["plain-2.json", "plain.json"]]) {
+    const base = fingerprintOf(saveStyle("plain", { base: null, data: warmNeutral }));
+    assert.equal(deleteStyle("plain", { base }).status, 200);
+    assert.deepEqual(fs.readdirSync(".trash").sort(), trashed);
+  }
+  assert.deepEqual(JSON.parse(fs.readFileSync(".trash/plain.json", "utf8")), warmNeutral);
 });
 
 test("the active style is not deleted", () => {
@@ -137,21 +145,21 @@ test("Warm Neutral counts as used before a workspace exists", () => {
   assert.equal(deleteStyle("warm-neutral", { base }).status, 409);
 });
 
-test("a broken style or looks file is named and never overwritten", () => {
+test("a broken style or name file is named and never overwritten", () => {
   fs.writeFileSync("styles/broken.json", "{ oops");
   fs.writeFileSync("styles/My Style.json", JSON.stringify(warmNeutral));
-  fs.writeFileSync("components/button/looks.json", `{"quiet":{"name":"Quiet"}}`);
+  fs.writeFileSync("components/button/component.json", `{"title":"Button"}`);
   const before = snapshot();
-  const { styles, looks } = readFiles();
+  const { styles, components } = readFiles();
   assert.match(styles.broken.error!, /^styles\/broken\.json is not valid JSON/);
   assert.match(styles["My Style"].error!, /^styles\/My Style\.json needs a file name/);
-  assert.match(looks.button.error!, /^components\/button\/looks\.json has the wrong shape/);
+  assert.match(components.button.error!, /^components\/button\/component\.json has the wrong shape/);
 
   const answer = saveStyle("broken", { base: null, data: warmNeutral });
   assert.equal(answer.status, 400);
   assert.match((answer.body as { message: string }).message, /styles\/broken\.json/);
   assert.equal(deleteStyle("broken", { base: null }).status, 400);
-  assert.equal(saveLooks("button", { base: null, data: {} }).status, 400);
+  assert.equal(saveComponent("button", { base: null, data: { name: "Button" } }).status, 400);
   assert.deepEqual(snapshot(), before);
 });
 
@@ -176,6 +184,75 @@ test("files written by PowerShell or checked out with Windows line endings are f
   fingerprintOf(saveStyle("plain", { base: fingerprint, data: { ...warmNeutral, name: "Plain" } }));
 });
 
+function writeComponent(id: string, files: Record<string, string>) {
+  for (const [name, content] of Object.entries(files)) {
+    fs.mkdirSync(join("components", id, name, ".."), { recursive: true });
+    fs.writeFileSync(join("components", id, name), content);
+  }
+}
+const copied = (answer: ReturnType<typeof copyComponent>) => {
+  assert.ok("id" in answer.body, JSON.stringify(answer.body));
+  return answer.body;
+};
+
+test("a variation gets its own copy of the code, also from deeper folders, but not the tests", () => {
+  writeComponent("button", {
+    "index.tsx": "code",
+    "icons/dot.tsx": "dot",
+    "button.test.ts": "test",
+    "component.json": `{"name":"Button"}`,
+  });
+  const quiet = copied(copyComponent("button", { name: " Quiet " }));
+  assert.deepEqual([quiet.id, quiet.info], ["button-quiet", { name: "Quiet", variationOf: "button" }]);
+  assert.deepEqual(readFiles().components["button-quiet"], { data: quiet.info, fingerprint: quiet.fingerprint });
+  assert.deepEqual(fs.readdirSync("components/button-quiet").sort(), ["component.json", "icons", "index.tsx"]);
+  assert.equal(fs.readFileSync("components/button-quiet/icons/dot.tsx", "utf8"), "dot");
+  assert.deepEqual(readFiles().components.button.data, { name: "Button" });
+
+  // The editor may save the same content once more, which has to count as saved.
+  assert.equal(fingerprintOf(saveComponent("button-quiet", { base: null, data: quiet.info })), quiet.fingerprint);
+
+  const again = copied(copyComponent("button-quiet", { name: "Quiet" }));
+  assert.deepEqual([again.id, again.info.variationOf], ["button-quiet-2", "button"], "next to the variation, not below it");
+  assert.deepEqual(fs.readdirSync(".trash"), [], "nothing is left behind");
+});
+
+test("a copy is refused without a name, of an unknown component, and of a broken one", () => {
+  assert.equal(copyComponent("button", { name: " " }).status, 400);
+  for (const id of ["card", "../components/button", ""]) assert.equal(copyComponent(id, { name: "Quiet" }).status, 404, id);
+  fs.writeFileSync("components/button/component.json", "{ oops");
+  assert.equal(copyComponent("button", { name: "Quiet" }).status, 400);
+  assert.deepEqual(fs.readdirSync("components"), ["button"]);
+});
+
+test("a deleted variation goes to the trash, next to an earlier one with the same id", () => {
+  for (const trashed of [["button-quiet"], ["button-quiet", "button-quiet-2"]]) {
+    writeComponent("button", { "index.tsx": "code" });
+    const { id, fingerprint: base } = copied(copyComponent("button", { name: "Quiet" }));
+    assert.deepEqual(deleteComponent(id, { base }), { status: 200, body: { fingerprint: null } });
+    assert.deepEqual(fs.readdirSync("components"), ["button"]);
+    assert.deepEqual(fs.readdirSync(".trash").sort(), trashed);
+  }
+  assert.equal(fs.readFileSync(".trash/button-quiet/index.tsx", "utf8"), "code");
+});
+
+test("an original, a variation in use and one that changed are not deleted", () => {
+  const base = fingerprintOf(saveComponent("button", { base: null, data: { name: "Button" } }));
+  assert.equal(deleteComponent("button", { base }).status, 400);
+
+  const quiet = copied(copyComponent("button", { name: "Quiet" }));
+  assert.equal(deleteComponent(quiet.id, { base }).status, 409);
+  writeComponent("card", { "index.tsx": `import Button from "../button-quiet";` });
+  assert.deepEqual(deleteComponent(quiet.id, { base: quiet.fingerprint }), {
+    status: 409,
+    body: { error: "in-use", by: ["card"] },
+  });
+  // Also when the import sits in a deeper folder.
+  writeComponent("card", { "index.tsx": "", "parts/action.tsx": `import Button from "../../button-quiet";` });
+  assert.equal(deleteComponent(quiet.id, { base: quiet.fingerprint }).status, 409);
+  assert.deepEqual(fs.readdirSync("components").sort(), ["button", "button-quiet", "card"]);
+});
+
 test("nothing is written outside development", () => {
   fs.writeFileSync("workspace.json", "{ oops");
   const before = snapshot();
@@ -183,7 +260,9 @@ test("nothing is written outside development", () => {
   const body = { base: null, data: warmNeutral };
   assert.equal(saveStyle("plain", body).status, 403);
   assert.equal(deleteStyle("plain", body).status, 403);
-  assert.equal(saveLooks("button", { base: null, data: {} }).status, 403);
+  assert.equal(saveComponent("button", { base: null, data: { name: "Button" } }).status, 403);
+  assert.equal(copyComponent("button", { name: "Quiet" }).status, 403);
+  assert.equal(deleteComponent("button", { base: null }).status, 403);
   assert.equal(saveWorkspace({ base: null, data: workspace }).status, 403);
   assert.ok(readFiles().workspace.error);
   assert.deepEqual(snapshot(), before);

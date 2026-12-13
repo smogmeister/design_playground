@@ -1,15 +1,14 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { looksSchema, styleSchema, workspaceSchema, type Components, type Style, type Workspace } from "../lib/schema";
-import { currentSetup, emptyState, hasDraft, previewState, reducer, repairWorkspace, type Action, type EditorState } from "./store";
+import { componentInfoSchema, styleSchema, workspaceSchema, type Components, type Style, type Workspace } from "../lib/schema";
+import { canUndoReset, currentSetup, emptyState, fullName, gridComponents, hasDraft, parentOf, previewState, reducer, repairWorkspace, type Action, type EditorState } from "./store";
 
 const warmNeutral: Style = JSON.parse(readFileSync(new URL("../styles/warm-neutral.json", import.meta.url), "utf8"));
 const other: Style = { ...warmNeutral, name: "Other", colors: { ...warmNeutral.colors, primary: { light: "#111111", dark: "#aaaaaa" } } };
 
 const components: Components = {
   button: {
-    name: "Button",
     group: "atom",
     variants: ["default"],
     settings: {
@@ -22,7 +21,6 @@ const components: Components = {
     pairs: [],
   },
   card: {
-    name: "Card",
     group: "molecule",
     variants: ["stacked", "side-by-side"],
     settings: { padding: { section: "layout", type: "select", options: ["sm", "md", "lg"], default: "md" } },
@@ -30,13 +28,13 @@ const components: Components = {
     pairs: [],
   },
 };
-const looks = { card: { quiet: { name: "Quiet", variant: "stacked", settings: { padding: "sm" } } } };
+const info = { button: { name: "Button" }, card: { name: "Card" } };
 
 const run = (state: EditorState, ...actions: Action[]) => actions.reduce(reducer, state);
-const start = run(emptyState, { type: "load", components, looks, styles: { "warm-neutral": warmNeutral, other } });
-const showQuiet: Action = { type: "show", component: "card", look: "quiet" };
-const showCard: Action = { type: "show", component: "card", look: null };
-const showButton: Action = { type: "show", component: "button", look: null };
+const start = run(emptyState, { type: "load", components, info, styles: { "warm-neutral": warmNeutral, other } });
+const showCard: Action = { type: "show", component: "card" };
+const showButton: Action = { type: "show", component: "button" };
+const addQuiet: Action = { type: "addVariation", id: "card-quiet", from: "card", info: { name: "Quiet", variationOf: "card" } };
 const padding = (value: string): Action => ({ type: "setting", name: "padding", value });
 
 const selected = ({ workspace }: EditorState) => workspace.previews[workspace.selected];
@@ -47,7 +45,7 @@ const shown = (state: EditorState) => previewState(state, selected(state))!;
 function assertSavable(state: EditorState) {
   workspaceSchema.parse(state.workspace);
   Object.values(state.styles).forEach((style) => styleSchema.parse(style));
-  Object.values(state.looks).forEach((componentLooks) => looksSchema.parse(componentLooks));
+  Object.values(state.info).forEach((info) => componentInfoSchema.parse(info));
 }
 
 test("a first start shows the first component with its defaults", () => {
@@ -74,41 +72,104 @@ test("the first change creates a draft, switching away and back keeps it, and re
   assert.equal(shown(reset).settings.label, "Save");
 });
 
-test("each look keeps its own draft, and the look itself does not change", () => {
-  const changed = run(start, showQuiet, padding("lg"), showCard, { type: "variant", variant: "side-by-side" }, showQuiet);
-  assert.deepEqual(setup(changed), { variant: "stacked", settings: { padding: "lg" } });
-  assert.deepEqual(setup(run(changed, showCard)), { variant: "side-by-side", settings: {} });
-  assert.equal(changed.looks, start.looks);
+test("a reset can be undone until the preview changes again", () => {
+  const undo: Action = { type: "undoReset" };
+  const changed = run(start, { type: "setting", name: "label", value: "Send" });
+  assert.equal(run(changed, undo), changed, "nothing was reset");
+  assert.equal(run(start, { type: "resetDraft" }), start, "there was nothing to reset");
+
+  const reset = run(changed, { type: "resetDraft" });
+  assert.ok(canUndoReset(run(reset, { type: "mode", mode: "dark" })));
+  const undone = run(reset, undo);
+  assert.equal(shown(undone).settings.label, "Send");
+  assert.ok(!canUndoReset(undone));
+  assertSavable(reset);
+
+  const later = run(reset, { type: "setting", name: "wide", value: true });
+  assert.ok(!canUndoReset(later));
+  assert.equal(run(later, undo), later);
 });
 
-test('"Update look" changes the look and removes the draft', () => {
-  const updated = run(start, showQuiet, padding("lg"), { type: "updateLook" });
-  assert.deepEqual(updated.looks.card.quiet, { name: "Quiet", variant: "stacked", settings: { padding: "lg" } });
-  assert.ok(!hasDraft(selected(updated)));
-  assert.equal(shown(updated).settings.padding, "lg");
-  assert.equal(run(start, showCard, padding("lg"), { type: "updateLook" }).looks, start.looks, "only works on a look");
+test("Grid always holds the component that Controls change", () => {
+  const card: Action = { type: "grid", target: { component: "card" } };
+  const picked = run(start, card);
+  assert.equal(selected(picked).component, "card");
+  assert.equal(selected(run(start, { type: "grid", target: { group: "molecule" } })).component, "card");
+
+  // Going back to Grid with another component than it showed last time, and a file saved like that.
+  const elsewhere = run(picked, { type: "view", view: "focus" }, showButton);
+  assert.deepEqual(run(elsewhere, { type: "view", view: "grid" }).workspace.grid, { component: "button" });
+  const saved: Workspace = { ...elsewhere.workspace, view: "grid" };
+  assert.deepEqual(run(start, { type: "load", workspace: saved }).workspace.grid, { component: "button" });
+
+  // A variation is already there, so nothing changes for it. An empty group stays empty.
+  const quiet = run(start, addQuiet, card);
+  assert.equal(selected(quiet).component, "card-quiet");
+  assert.deepEqual(gridComponents(quiet), ["card", "card-quiet"]);
+  const empty = run(start, { type: "grid", target: { group: "organism" } });
+  assert.deepEqual(empty.workspace.grid, { group: "organism" });
+  assertSavable(empty);
 });
 
-test('"Save as look" stores the setup under a free id, opens it, and keeps the draft it came from', () => {
-  const saved = run(start, showCard, padding("lg"), { type: "saveLook", name: " Quiet " });
-  assert.deepEqual(saved.looks.card["quiet-2"], { name: "Quiet", variant: "stacked", settings: { padding: "lg" } });
-  assert.equal(selected(saved).look, "quiet-2");
-  assert.ok(!hasDraft(selected(saved)));
-  assert.equal(shown(run(saved, showCard)).settings.padding, "lg");
-  assert.equal(run(start, { type: "saveLook", name: "  " }), start);
-  assertSavable(saved);
+test("a component can be renamed, also one without a component.json, and blank names are ignored", () => {
+  const rename = (component: string, name: string): Action => ({ type: "renameComponent", component, name });
+  const renamed = run(start, addQuiet, rename("card", " Tile "), rename("card-quiet", "Calm"));
+  assert.deepEqual(renamed.info.card, { name: "Tile" });
+  assert.deepEqual(renamed.info["card-quiet"], { name: "Calm", variationOf: "card" });
+  assert.equal(fullName(renamed, "card-quiet"), "Tile: Calm");
+  assertSavable(renamed);
+  assert.equal(run(start, rename("card", " ")), start);
+  assert.equal(run(start, rename("gone", "X")), start);
+  const nameless = run(start, { type: "load", info: { card: null } });
+  assert.equal(fullName(nameless, "card"), "card");
+  assert.deepEqual(run(nameless, rename("card", "Card")).info.card, { name: "Card" });
 });
 
-test("deleting a look removes its drafts and closes it everywhere; renaming keeps its id", () => {
-  const two = run(start, showQuiet, padding("lg"), { type: "view", view: "compare" });
-  const deleted = run(two, { type: "deleteLook", component: "card", look: "quiet" });
-  assert.deepEqual(deleted.looks.card, {});
-  assert.deepEqual(deleted.workspace.previews.map(({ look, drafts }) => ({ look, drafts })), [
-    { look: null, drafts: {} },
-    { look: null, drafts: {} },
-  ]);
-  const renamed = run(start, { type: "renameLook", component: "card", look: "quiet", name: "Calm" });
-  assert.equal(renamed.looks.card.quiet.name, "Calm");
+test("a variation opens looking like the component it was made from, and then changes on its own", () => {
+  const old = { "card-quiet": { variant: "stacked", settings: { padding: "sm" } } }; // from one deleted earlier
+  const before = run(start, { type: "load", workspace: { ...start.workspace, previews: [{ ...selected(start), drafts: old }] } });
+  const plain = run(before, addQuiet);
+  assert.equal(selected(plain).component, "card-quiet");
+  assert.ok(!hasDraft(selected(plain)));
+
+  const copied = run(before, showCard, padding("lg"), showButton, addQuiet);
+  assert.equal(shown(copied).settings.padding, "lg");
+  const changed = run(copied, padding("sm"));
+  assert.equal(shown(changed).settings.padding, "sm");
+  assert.equal(shown(run(changed, showCard)).settings.padding, "lg");
+  assertSavable(changed);
+});
+
+test("Grid changes the variant of a component that the preview doesn't show", () => {
+  const before = run(start, showCard, padding("lg"), showButton);
+  const changed = run(before, { type: "variant", variant: "side-by-side", component: "card" });
+  assert.equal(selected(changed).component, "button");
+  assert.deepEqual(setup(run(changed, showCard)), { variant: "side-by-side", settings: { padding: "lg" } });
+  assert.equal(run(before, { type: "variant", variant: "gone", component: "card" }), before);
+  assert.equal(run(before, { type: "variant", variant: "stacked", component: "gone" }), before);
+  assertSavable(changed);
+});
+
+test("removing a variation shows its component instead, everywhere, and drops its settings", () => {
+  const two = run(start, addQuiet, padding("lg"), { type: "view", view: "compare" }, { type: "grid", target: { component: "card-quiet" } });
+  const { "card-quiet": _, ...left } = two.components;
+  // The folder can be seen to disappear before the server has answered.
+  for (const state of [two, run(two, { type: "load", components: left })]) {
+    const removed = run(state, { type: "removeVariation", component: "card-quiet" });
+    assert.deepEqual(removed.workspace.previews.map(({ component, drafts }) => ({ component, drafts })), [
+      { component: "card", drafts: {} },
+      { component: "card", drafts: {} },
+    ]);
+    assert.deepEqual(removed.workspace.grid, { component: "card" });
+    assert.deepEqual(Object.keys(removed.components), ["button", "card"]);
+    assert.deepEqual(removed.info, info);
+  }
+});
+
+test("a variation of nothing, or of a variation, stands on its own", () => {
+  const load = (variationOf: string) => run(start, addQuiet, { type: "load", info: { button: { name: "Button", variationOf } } });
+  assert.equal(parentOf(load("card"), "button"), "card");
+  for (const id of ["gone", "card-quiet", "button"]) assert.equal(parentOf(load(id), "button"), undefined, id);
 });
 
 test("a setting changed back to its default is no longer stored", () => {
@@ -120,13 +181,6 @@ test("a setting changed back to its default is no longer stored", () => {
   assert.ok(!hasDraft(selected(none)), "nothing differs, so there is no draft");
 });
 
-test("back to the default on a look is a change to that look", () => {
-  const changed = run(start, showQuiet, padding("md"));
-  assert.ok(hasDraft(selected(changed)));
-  assert.deepEqual(setup(changed)?.settings, {});
-  assert.equal(shown(changed).settings.padding, "md");
-});
-
 test("values a component does not allow are ignored", () => {
   for (const action of [
     { type: "setting", name: "size", value: "huge" },
@@ -135,8 +189,7 @@ test("values a component does not allow are ignored", () => {
     { type: "setting", name: "constructor", value: "x" },
     { type: "variant", variant: "nope" },
     { type: "state", state: "nope" },
-    { type: "show", component: "nope", look: null },
-    { type: "show", component: "card", look: "nope" },
+    { type: "show", component: "nope" },
     { type: "select", preview: 7 },
     { type: "activeStyle", style: "nope" },
   ] satisfies Action[]) {
@@ -144,24 +197,29 @@ test("values a component does not allow are ignored", () => {
   }
 });
 
-test("Compare shows an even number, and new previews copy the selected one", () => {
-  const two = run(start, showQuiet, { type: "view", view: "compare" });
-  assert.deepEqual(two.workspace.previews.map((preview) => preview.look), ["quiet", "quiet"]);
+test("Compare shows at least two previews, new ones copy the selected one, and any can be removed", () => {
+  const two = run(start, showCard, { type: "view", view: "compare" });
+  assert.deepEqual(two.workspace.previews.map((preview) => preview.component), ["card", "card"]);
   const changed = run(two, { type: "select", preview: 1 }, padding("lg"));
   assert.ok(!hasDraft(changed.workspace.previews[0]), "only the selected preview changes");
-  const four = run(changed, { type: "count", count: 3 });
-  assert.equal(four.workspace.previews.length, 4);
-  assert.ok(hasDraft(four.workspace.previews[3]));
-  const fewer = run(four, { type: "select", preview: 3 }, { type: "count", count: 2 });
-  assert.equal(fewer.workspace.previews.length, 2);
-  assert.equal(fewer.workspace.selected, 1);
+  const three = run(changed, { type: "addPreview" });
+  assert.deepEqual(three.workspace.previews.map(hasDraft), [false, true, true]);
+  assert.equal(run(three, { type: "load", workspace: three.workspace }).workspace.previews.length, 3, "also after a reload");
+
+  const remove = (preview: number): Action => ({ type: "removePreview", preview });
+  const first = run(three, remove(0));
+  assert.deepEqual(first.workspace.previews.map(hasDraft), [true, true]);
+  assert.equal(first.workspace.selected, 0, "the same preview stays selected");
+  assert.equal(run(three, { type: "select", preview: 2 }, remove(2)).workspace.selected, 1);
+  assert.equal(run(three, remove(9)), three);
+  assert.equal(run(two, remove(0)), two);
 });
 
-test("styles can be created, duplicated, renamed and edited", () => {
+test("styles can be added, renamed and edited", () => {
   const state = run(
     start,
-    { type: "createStyle", name: "温かい" },
-    { type: "duplicateStyle", style: "other", name: "Other" },
+    { type: "addStyle", id: "style", from: "warm-neutral", name: "温かい" },
+    { type: "addStyle", id: "other-2", from: "other", name: "Other" },
     { type: "renameStyle", style: "other", name: "Loud" },
     { type: "editStyle", style: "other", values: { colors: { accent: { light: "#123456" } }, type: { scale: 1.5 } } },
   );
@@ -171,6 +229,7 @@ test("styles can be created, duplicated, renamed and edited", () => {
   assert.deepEqual(state.styles.other.colors.accent, { light: "#123456", dark: warmNeutral.colors.accent.dark });
   assert.equal(state.styles.other.type.scale, 1.5);
   assert.equal(run(start, { type: "editStyle", style: "other", values: { type: { scale: 99 } } }), start);
+  assert.equal(run(start, { type: "addStyle", id: "other", from: "warm-neutral", name: "Other" }), start, "never replaces a style");
   assertSavable(state);
 });
 
@@ -204,9 +263,9 @@ test("what no longer exists falls back, and the rest is kept", () => {
     zoom: 0.5,
     selected: 9,
     previews: [
-      { component: "gone", look: "quiet", state: "gone", drafts },
-      { component: "card", look: "gone", state: "gone", drafts },
-      { component: "card", look: "quiet", state: "default", drafts },
+      { component: "gone", state: "gone", drafts },
+      { component: "card", state: "gone", drafts },
+      { component: "card", state: "default", drafts },
     ],
   };
   const loaded = run(start, { type: "load", workspace });
@@ -216,9 +275,9 @@ test("what no longer exists falls back, and the rest is kept", () => {
     activeStyle: "warm-neutral",
     selected: 2,
     previews: [
-      { component: "button", look: null, state: "default", drafts },
-      { component: "card", look: null, state: "default", drafts },
-      { component: "card", look: "quiet", state: "default", drafts },
+      { component: "button", state: "default", drafts },
+      { component: "card", state: "default", drafts },
+      { component: "card", state: "default", drafts },
     ],
   });
   // The draft's missing variant, setting and style fall back, and its valid setting stays.
@@ -252,13 +311,13 @@ test("loading some files leaves the others alone, and null removes a style", () 
   const loaded = run(changed, { type: "load", styles: { other: null } });
   assert.deepEqual(Object.keys(loaded.styles), ["warm-neutral"]);
   assert.equal(loaded.workspace, changed.workspace);
-  assert.equal(loaded.looks.card, changed.looks.card);
+  assert.equal(loaded.info.card, changed.info.card);
 });
 
 test("only files that change get a new object", () => {
   const changed = run(start, { type: "setting", name: "label", value: "Send" });
   assert.equal(changed.styles, start.styles);
-  assert.equal(changed.looks, start.looks);
+  assert.equal(changed.info.card, start.info.card);
   const edited = run(start, { type: "editStyle", style: "other", values: { type: { scale: 1.5 } } });
   assert.equal(edited.workspace, start.workspace);
   assert.equal(edited.styles["warm-neutral"], start.styles["warm-neutral"]);

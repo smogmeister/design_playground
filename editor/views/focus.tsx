@@ -2,7 +2,7 @@ import { Center } from "@astryxdesign/core/Center";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import type { EditorProps } from "../editor";
 import { PreviewFrame } from "../preview-frame";
-import { previewState } from "../store";
+import { fullName, previewState } from "../store";
 
 /** The selected preview, large. */
 export function FocusView({ state }: EditorProps) {
@@ -12,7 +12,7 @@ export function FocusView({ state }: EditorProps) {
   if (!shown) return <NoComponents />;
   return (
     <PreviewFrame
-      title={`${state.components[shown.component].name} preview`}
+      title={`${fullName(state, shown.component)} preview`}
       state={shown}
       zoom={zoom}
     />

@@ -1,9 +1,6 @@
 import { VStack } from "@astryxdesign/core/Layout";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import type { PreviewState, ToEditor, ToPreview } from "../lib/schema";
-
-// The size of the nearest size container, which is the frame's own outer box.
-const size = { width: "100cqw", height: "100cqh" };
+import type { PreviewSize, PreviewState, ToEditor, ToPreview } from "../lib/schema";
 
 type Props = {
   title: string;
@@ -11,11 +8,12 @@ type Props = {
   zoom: number;
   /** The preview was clicked or focused. */
   onSelect?: () => void;
+  onSize?: (size: PreviewSize) => void;
   loading?: "lazy";
 };
 
-/** One preview in an iframe, see-through around the component. It fills its parent, and scrolls when the preview is larger. */
-export function PreviewFrame({ title, state, zoom, onSelect, loading }: Props) {
+/** One preview in an iframe. It always fills its parent, and scrolls when you zoom in. */
+export function PreviewFrame({ title, state, zoom, onSelect, onSize, loading }: Props) {
   const frame = useRef<HTMLIFrameElement>(null);
   const scroller = useRef<HTMLElement>(null);
   const [isListening, setIsListening] = useState(false);
@@ -28,6 +26,7 @@ export function PreviewFrame({ title, state, zoom, onSelect, loading }: Props) {
     if (event.source !== frame.current?.contentWindow || event.origin !== location.origin) return;
     if (event.data?.type === "ready") send();
     if (event.data?.type === "select") onSelect?.();
+    if (event.data?.type === "size") onSize?.(event.data.size);
   });
 
   // The iframe is created only once someone is listening, so its "ready" can't be missed.
@@ -41,21 +40,31 @@ export function PreviewFrame({ title, state, zoom, onSelect, loading }: Props) {
   // `state` is a new object on every render, so compare what is in it.
   useEffect(() => send(), [JSON.stringify(state)]);
 
-  // Zooming in keeps the middle in view. Otherwise a small component would slide out of sight.
+  // Keeps the middle in view when you zoom in or the space changes, as it does once a tile's size is known.
+  // Otherwise a small component would slide out of sight.
   useEffect(() => {
     const box = scroller.current;
-    box?.scrollTo((box.scrollWidth - box.clientWidth) / 2, (box.scrollHeight - box.clientHeight) / 2);
+    if (!box) return;
+    // Also runs right away.
+    const observer = new ResizeObserver(() =>
+      box.scrollTo((box.scrollWidth - box.clientWidth) / 2, (box.scrollHeight - box.clientHeight) / 2),
+    );
+    observer.observe(box);
+    return () => observer.disconnect();
   }, [zoom]);
 
   // Inline styles, because the sizes are calculated. The width is the iframe's own, so real breakpoints
-  // apply, and zoom only scales the result. The size container sits outside the scrolling box, so a
+  // apply. Zooming in only scales the result. Zooming out gives the page more room, so it still fills
+  // the space. cqw and cqh measure the size container, which sits outside the scrolling box, so a
   // scrollbar that comes with zooming in doesn't change the width.
+  const page = Math.min(1, zoom);
+  const box = Math.max(1, zoom);
   return (
     <VStack className="size-full" style={{ containerType: "size" }}>
       <VStack ref={scroller} className="size-full overflow-auto">
         <VStack
           className="m-auto shrink-0 overflow-hidden"
-          style={{ width: `calc(${size.width} * ${zoom})`, height: `calc(${size.height} * ${zoom})` }}
+          style={{ width: `calc(100cqw * ${box})`, height: `calc(100cqh * ${box})` }}
         >
           {isListening && (
             <iframe
@@ -64,7 +73,7 @@ export function PreviewFrame({ title, state, zoom, onSelect, loading }: Props) {
               title={title}
               loading={loading}
               className="max-w-none shrink-0 origin-top-left"
-              style={{ ...size, transform: `scale(${zoom})` }}
+              style={{ width: `calc(100cqw / ${page})`, height: `calc(100cqh / ${page})`, transform: `scale(${zoom})` }}
             />
           )}
         </VStack>

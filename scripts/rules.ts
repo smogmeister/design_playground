@@ -3,16 +3,15 @@ import { join, posix } from "node:path";
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
 import { contrast, minimumContrast } from "../lib/contrast";
-import { importedPaths } from "../lib/imports";
+import { importedComponents, importedFiles, importedPaths } from "../lib/imports";
 import {
+  componentInfoSchema,
   componentSettingsSchema,
   idSchema,
-  isValidSetting,
-  looksSchema,
   own,
   styleSchema,
+  type ComponentInfo,
   type Components,
-  type Looks,
   type Mode,
   type Styles,
 } from "../lib/schema";
@@ -22,7 +21,7 @@ const required = {
   "index.tsx": "Add the component itself, as the default export.",
   "settings.ts": "Add its group, variants, settings, states and colour pairs.",
   "docs.md": "Describe what it is for, when to use it and when not to.",
-  "looks.json": "Add it with {} as its content.",
+  "component.json": 'Add its name, such as { "name": "Card" }.',
 };
 const groups = componentSettingsSchema.shape.group.options;
 const modes: Mode[] = ["light", "dark"];
@@ -60,7 +59,7 @@ export async function findProblems(root: string): Promise<string[]> {
 
   const ids = list("components").flatMap((entry) => (entry.isDirectory() ? entry.name : []));
   const components: Components = {};
-  const looks: Record<string, Looks> = {};
+  const info: Record<string, ComponentInfo> = {};
   for (const id of ids) {
     const folder = `components/${id}`;
     if (!idSchema.safeParse(id).success) problems.push(`${folder}: ${badName("folder")}`);
@@ -68,8 +67,10 @@ export async function findProblems(root: string): Promise<string[]> {
       const file = `${folder}/${name}`;
       if (!existsSync(join(root, file))) problems.push(`${file}: is missing. ${fix}`);
       else if (read(file).trim() === "") problems.push(`${file}: is empty. ${fix}`);
-      else if (name === "looks.json") looks[id] = readJson(file, looksSchema) ?? {};
-      else if (name === "settings.ts") {
+      else if (name === "component.json") {
+        const found = readJson(file, componentInfoSchema);
+        if (found) info[id] = found;
+      } else if (name === "settings.ts") {
         try {
           const module = await import(pathToFileURL(join(root, file)).href);
           const result = componentSettingsSchema.safeParse(module.default);
@@ -81,6 +82,20 @@ export async function findProblems(root: string): Promise<string[]> {
       }
     }
   }
+
+  for (const [id, { variationOf }] of Object.entries(info)) {
+    if (variationOf === undefined) continue;
+    const originals = ids.filter((other) => other !== id && own(info, other)?.variationOf === undefined);
+    if (originals.includes(variationOf)) continue;
+    const reason = ids.includes(variationOf) ? "is a variation itself" : "doesn't exist";
+    problems.push(
+      `components/${id}/component.json: is a variation of "${variationOf}", which ${reason}. ${originals.length ? `Use one of: ${originals.join(", ")}.` : "Remove variationOf."}`,
+    );
+  }
+  const nameOf = (id: string) => {
+    const { name = id, variationOf } = own(info, id) ?? {};
+    return variationOf === undefined ? name : `${own(info, variationOf)?.name ?? variationOf}: ${name}`;
+  };
 
   // Source
 
@@ -96,15 +111,17 @@ export async function findProblems(root: string): Promise<string[]> {
     }
     for (const { line, problem } of hardCoded(file, source)) problems.push(`${file}:${line}: ${problem}.`);
 
-    const imported = file.endsWith(".css") ? [] : importedPaths(source);
-    if (imported.some((path) => path.startsWith("next/font"))) {
+    const isCode = !file.endsWith(".css");
+    if (isCode && importedFiles(file, source).some((path) => /^(editor|app\/\(editor\))(\/|$)/.test(path))) {
+      problems.push(`${file}: imports from the editor, which is built with Astryx. Build it with plain Tailwind instead.`);
+    }
+    if (isCode && importedPaths(source).some((path) => path.startsWith("next/font"))) {
       problems.push(`${file}: loads its own font. Use font-heading or font-body, so the font follows the style.`);
     }
     const settings = own(components, id);
     if (!settings) continue;
-    for (const path of imported) {
-      const other = path.startsWith(".") ? posix.join(posix.dirname(file), path).match(/^components\/([^/]+)/)?.[1] : undefined;
-      const group = other && own(components, other)?.group;
+    for (const other of isCode ? importedComponents(file, source) : []) {
+      const group = own(components, other)?.group;
       if (!group || groups.indexOf(group) <= groups.indexOf(settings.group)) continue;
       problems.push(
         `${file}: imports "${other}", which is larger (${group}) than "${id}" (${settings.group}). Use only components of the same size or smaller, or change the group in settings.ts.`,
@@ -118,28 +135,6 @@ export async function findProblems(root: string): Promise<string[]> {
       problems.push(
         `${file}:${line}: uses "${word}", but no colour pair has \`${token}\` as ${isText ? "its text" : "a colour"}. Add ${pair} to \`pairs\` in settings.ts, so its contrast is checked.`,
       );
-    }
-  }
-
-  // Looks
-
-  for (const [id, componentLooks] of Object.entries(looks)) {
-    const settings = own(components, id);
-    if (!settings) continue;
-    for (const look of Object.values(componentLooks)) {
-      const report = (problem: string) => problems.push(`components/${id}/looks.json: the look "${look.name}" ${problem}`);
-      const oneOf = (names: string[]) => (names.length ? `Use one of: ${names.join(", ")}.` : "Remove it.");
-      if (!settings.variants.includes(look.variant)) {
-        report(`has the variant "${look.variant}", which doesn't exist. ${oneOf(settings.variants)}`);
-      }
-      for (const [name, value] of Object.entries(look.settings)) {
-        const setting = own(settings.settings, name);
-        if (!setting) report(`has the setting "${name}", which doesn't exist. ${oneOf(Object.keys(settings.settings))}`);
-        else if (!isValidSetting(setting, value)) {
-          const { section: _, ...allowed } = setting;
-          report(`has ${JSON.stringify(value)} for "${name}", which doesn't fit. Use a value that fits ${JSON.stringify(allowed)}.`);
-        }
-      }
     }
   }
 
@@ -157,10 +152,10 @@ export async function findProblems(root: string): Promise<string[]> {
 
   for (const [styleId, style] of Object.entries(styles)) {
     for (const mode of modes) {
-      for (const { name, pairs } of Object.values(components)) {
+      for (const [id, { pairs }] of Object.entries(components)) {
         for (const pair of pairs) {
           const colours = pair.map((token) => style.colors[token][mode]) as [string, string];
-          checkPair((problem) => `styles/${styleId}.json: ${problem}. Change one of the two colours. Used by`, name, pair, colours, mode);
+          checkPair((problem) => `styles/${styleId}.json: ${problem}. Change one of the two colours. Used by`, nameOf(id), pair, colours, mode);
         }
       }
     }

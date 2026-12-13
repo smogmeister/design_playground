@@ -118,6 +118,8 @@ export const ivoryTheme = defineTheme({
       "variant:teal": onTint,
       "variant:yellow": onTint,
     },
+    // Alert dialogs are dialogs too, so this reaches every modal.
+    dialog: { base: { "::backdrop": { backdropFilter: "blur(4px)" } } },
     "progress-bar-fill": { "variant:neutral": neutralBar, "variant:disabled": neutralBar },
   },
 });

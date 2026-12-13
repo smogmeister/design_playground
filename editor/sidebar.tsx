@@ -1,65 +1,245 @@
+import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
+import { Icon } from "@astryxdesign/core/Icon";
+import { IconButton } from "@astryxdesign/core/IconButton";
+import { HStack } from "@astryxdesign/core/Layout";
+import { MoreMenu } from "@astryxdesign/core/MoreMenu";
 import { SideNav, SideNavItem, SideNavSection } from "@astryxdesign/core/SideNav";
 import { TextInput } from "@astryxdesign/core/TextInput";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { Group } from "../lib/schema";
+import type { Saves } from "./autosave";
 import type { EditorProps } from "./editor";
+import { ModalPresence } from "./modal-presence";
+import { NameDialog } from "./name-dialog";
+import { nameOf, parentOf } from "./store";
 
 const groups: Record<Group, string> = { atom: "Atoms", molecule: "Molecules", organism: "Organisms" };
 
-export function Sidebar({ state, dispatch }: EditorProps) {
+/**
+ * The line from a component to its variations, drawn in each row's indent. `before` comes down from the row
+ * above and curves to the name. `after` goes on from where that curve starts, so the last one has none.
+ */
+const branch =
+  "relative before:pointer-events-none before:absolute before:start-1 before:top-0 before:bottom-1/2 before:w-3 before:rounded-es-md before:border-s before:border-b before:border-border-strong/50";
+const branchGoesOn =
+  "after:pointer-events-none after:absolute after:start-1 after:top-1/2 after:-mt-2 after:bottom-0 after:border-s after:border-border-strong/50";
+
+/** Hidden until you need it: on hover, with the keyboard, while the menu is open, and always on a touch screen. */
+const rowButtons =
+  "opacity-0 transition-opacity in-[.astryx-side-nav-item:hover]:opacity-100 has-focus-visible:opacity-100 has-[[aria-haspopup][aria-expanded=true]]:opacity-100 pointer-coarse:opacity-100";
+
+type Open = { dialog: "rename" | "copy" | "delete"; component: string };
+
+export function Sidebar({ state, dispatch, saves }: EditorProps & { saves: Saves }) {
   const [search, setSearch] = useState("");
+  const [open, setOpen] = useState<Open | null>(null);
+  const [folded, setFolded] = useState<string[]>([]);
+  const rows = useRef(new Map<string, HTMLElement | null>());
   const { view, previews, selected } = state.workspace;
   const query = search.trim().toLowerCase();
-  const found = Object.entries(state.components)
-    .filter(([id, { name }]) => name.toLowerCase().includes(query) || id.includes(query))
-    .sort(([, a], [, b]) => a.name.localeCompare(b.name, "en"));
 
-  const open = (component: string) => {
-    dispatch({ type: "show", component, look: null });
+  const name = (id: string) => nameOf(state, id);
+  const matches = (id: string) => name(id).toLowerCase().includes(query) || id.includes(query);
+  const sorted = Object.keys(state.components).sort((a, b) => name(a).localeCompare(name(b), "en"));
+  // A variation that matches brings its component along, so you can see where it belongs.
+  const found = sorted
+    .filter((id) => parentOf(state, id) === undefined)
+    .map((id) => {
+      const variations = sorted.filter((other) => parentOf(state, other) === id);
+      return { id, variations: matches(id) ? variations : variations.filter(matches) };
+    })
+    .filter(({ id, variations }) => matches(id) || variations.length > 0);
+
+  const show = (component: string) => {
+    dispatch({ type: "show", component });
     if (view === "grid") dispatch({ type: "grid", target: { component } });
   };
-
-  return (
-    <SideNav
-      aria-label="Components"
-      topContent={
-        <TextInput
-          label="Search components"
-          isLabelHidden
-          type="search"
-          placeholder="Search components"
-          startIcon="search"
-          hasClear
-          value={search}
-          onChange={setSearch}
-        />
-      }
-    >
-      {(Object.keys(groups) as Group[]).map((group) => {
-        const items = found.filter(([, component]) => component.group === group);
-        if (items.length === 0) return null;
-        return (
-          <SideNavSection key={group} title={groups[group]}>
-            {items.map(([id, { name }]) => (
-              <SideNavItem
-                key={id}
-                label={name}
-                isSelected={previews[selected]?.component === id}
-                onClick={() => open(id)}
-              />
-            ))}
-          </SideNavSection>
-        );
-      })}
-      {found.length === 0 && query !== "" && (
-        <EmptyState
-          role="status"
-          isCompact
-          title="No components found"
-          description={`Nothing matches “${search.trim()}”.`}
+  const item = (id: string) => ({
+    label: name(id),
+    isSelected: previews[selected]?.component === id,
+    onClick: () => show(id),
+  });
+  const buttons = (id: string, isVariation: boolean, canFold = false) => (
+    <HStack className={rowButtons}>
+      {canFold && (
+        <IconButton
+          label={folded.includes(id) ? `Show variations of ${name(id)}` : `Hide variations of ${name(id)}`}
+          variant="ghost"
+          aria-expanded={!folded.includes(id)}
+          icon={
+            <Icon
+              icon="chevronDown"
+              className={`transition-[rotate] motion-reduce:transition-none ${folded.includes(id) ? "" : "rotate-180"}`}
+            />
+          }
+          onClick={() => setFolded(folded.includes(id) ? folded.filter((other) => other !== id) : [...folded, id])}
         />
       )}
-    </SideNav>
+      <MoreMenu
+        label={`Options for ${name(id)}`}
+        alignment="end"
+        items={[
+          { label: "Rename", onClick: () => setOpen({ dialog: "rename", component: id }) },
+          { label: isVariation ? "Duplicate" : "New variation", onClick: () => setOpen({ dialog: "copy", component: id }) },
+          ...(isVariation
+            ? [
+                { type: "divider" as const },
+                {
+                  label: "Delete",
+                  variant: "destructive" as const,
+                  onClick: () => setOpen({ dialog: "delete", component: id }),
+                },
+              ]
+            : []),
+        ]}
+      />
+    </HStack>
+  );
+
+  return (
+    <>
+      <SideNav
+        aria-label="Components"
+        topContent={
+          <TextInput
+            label="Search components"
+            isLabelHidden
+            type="search"
+            placeholder="Search components"
+            startIcon="search"
+            hasClear
+            value={search}
+            onChange={setSearch}
+          />
+        }
+      >
+        {(Object.keys(groups) as Group[]).map((group) => {
+          const items = found.filter(({ id }) => state.components[id].group === group);
+          if (items.length === 0) return null;
+          return (
+            <SideNavSection key={group} title={groups[group]}>
+              {items.map(({ id, variations }) => (
+                <SideNavItem
+                  key={id}
+                  ref={(row: HTMLElement | null) => void rows.current.set(id, row)}
+                  {...item(id)}
+                  // Astryx's own fold button can't be hidden until hover, and has other corners than our buttons.
+                  collapsible={false}
+                  // A search always shows what it found, so there is nothing to fold then.
+                  actions={buttons(id, false, variations.length > 0 && query === "")}
+                >
+                  {variations.length > 0 &&
+                    (query !== "" || !folded.includes(id)) &&
+                    variations.map((variation, index) => (
+                      <SideNavItem
+                        key={variation}
+                        {...item(variation)}
+                        className={index < variations.length - 1 ? `${branch} ${branchGoesOn}` : branch}
+                        actions={buttons(variation, true)}
+                      />
+                    ))}
+                </SideNavItem>
+              ))}
+            </SideNavSection>
+          );
+        })}
+        {found.length === 0 && query !== "" && (
+          <EmptyState
+            role="status"
+            isCompact
+            title="No components found"
+            description={`Nothing matches “${search.trim()}”.`}
+          />
+        )}
+      </SideNav>
+
+      <ModalPresence isOpen={open !== null}>
+        {(isOpen) =>
+          open && (
+            <>
+              {open.dialog === "rename" && (
+                <NameDialog
+                  isOpen={isOpen}
+                  title={`Rename ${name(open.component)}`}
+                  submitLabel="Rename"
+                  initialName={name(open.component)}
+                  onSubmit={(name) => {
+                    dispatch({ type: "renameComponent", component: open.component, name });
+                    setOpen(null);
+                  }}
+                  onClose={() => setOpen(null)}
+                />
+              )}
+              {open.dialog === "copy" && (
+                <NameDialog
+                  isOpen={isOpen}
+                  title={`New variation of ${name(parentOf(state, open.component) ?? open.component)}`}
+                  subtitle={`Starts as a copy of ${name(open.component)}, with its own code.`}
+                  submitLabel="Create variation"
+                  initialName={parentOf(state, open.component) === undefined ? "" : `${name(open.component)} copy`}
+                  onSubmit={async (name) => {
+                    const problem = await saves.copy(open.component, name);
+                    if (problem !== undefined) return problem;
+                    const parent = parentOf(state, open.component) ?? open.component;
+                    setFolded((folded) => folded.filter((id) => id !== parent)); // so you can see the new one
+                    setOpen(null);
+                  }}
+                  onClose={() => setOpen(null)}
+                />
+              )}
+              {open.dialog === "delete" && (
+                <DeleteDialog
+                  isOpen={isOpen}
+                  name={name(open.component)}
+                  onDelete={async () => {
+                    const parent = parentOf(state, open.component);
+                    const problem = await saves.remove(open.component);
+                    if (problem !== undefined) return problem;
+                    // The menu button that opened this is gone, so the focus moves to the component it belonged to.
+                    flushSync(() => setOpen(null));
+                    if (parent !== undefined) rows.current.get(parent)?.focus();
+                  }}
+                  onClose={() => setOpen(null)}
+                />
+              )}
+            </>
+          )
+        }
+      </ModalPresence>
+    </>
+  );
+}
+
+/** `onDelete` closes the dialog, or answers with the reason why it didn't work. */
+type DeleteDialogProps = {
+  isOpen: boolean;
+  name: string;
+  onDelete: () => Promise<string | undefined>;
+  onClose: () => void;
+};
+
+function DeleteDialog({ isOpen, name: currentName, onDelete, onClose }: DeleteDialogProps) {
+  const [name] = useState(currentName); // the deleted component loses its name before this has closed
+  const [problem, setProblem] = useState<string>();
+  const [isBusy, setIsBusy] = useState(false);
+  const remove = async () => {
+    setIsBusy(true);
+    setProblem(await onDelete());
+    setIsBusy(false);
+  };
+  return (
+    <AlertDialog
+      isOpen={isOpen}
+      onOpenChange={onClose}
+      title={problem === undefined ? `Delete ${name}?` : `${name} was not deleted`}
+      description={
+        problem ?? "Its folder moves to .trash in the project. To get it back, move the folder to components again."
+      }
+      actionLabel={problem === undefined ? "Delete variation" : "Try again"}
+      isActionLoading={isBusy}
+      onAction={() => void remove()}
+    />
   );
 }

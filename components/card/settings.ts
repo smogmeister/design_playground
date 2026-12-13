@@ -1,7 +1,6 @@
 import type { ComponentSettings } from "../../lib/schema";
 
 export default {
-  name: "Card",
   group: "molecule",
   variants: ["stacked", "side-by-side"],
   settings: {

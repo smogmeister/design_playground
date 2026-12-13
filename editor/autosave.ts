@@ -1,8 +1,8 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore, type Dispatch } from "react";
 import type { StoredFile, StoredFiles } from "../lib/files";
-import type { SaveAnswer } from "../lib/schema";
-import { reducer, type Action, type EditorState } from "./store";
+import { toId, type CopyAnswer, type SaveAnswer } from "../lib/schema";
+import { fullName, reducer, type Action, type EditorState } from "./store";
 
 const SAVE_AFTER = 300;
 const RETRY_AFTER = 3000;
@@ -10,13 +10,14 @@ const RETRY_AFTER = 3000;
 const GIVE_UP_AFTER = 10_000;
 const WORKSPACE = "workspace";
 const MOVED = "workspace.json could not be read";
+const NO_ANSWER = "The app's server doesn't answer. Check that npm run dev is still running.";
 
 /** The files that could be read. Missing and broken ones are left out. */
-export function loadFiles({ styles, looks, workspace }: StoredFiles) {
+export function loadFiles({ styles, components, workspace }: StoredFiles) {
   return {
     type: "load",
     styles: readable(styles),
-    looks: readable(looks),
+    info: readable(components),
     workspace: workspace.data ?? undefined,
   } satisfies Action;
 }
@@ -39,6 +40,11 @@ export type Saves = {
   keepMine: (file: string) => void;
   loadTheirs: (file: string) => void;
   dismiss: (notice: Message) => void;
+  newStyleId: (name: string) => string;
+  /** Makes a variation and shows it. Answers with the reason if it didn't work. */
+  copy: (component: string, name: string) => Promise<string | undefined>;
+  /** Moves a variation to the trash folder. Answers with the reason if it didn't work. */
+  remove: (component: string) => Promise<string | undefined>;
 };
 
 type Disk = { data: unknown; fingerprint: string | null };
@@ -63,15 +69,14 @@ type Tracked = {
   broken?: string;
 };
 
-type Send = (file: string, method: "PUT" | "DELETE", body: string) => Promise<SaveAnswer>;
+type Send = (file: string, method: "PUT" | "POST" | "DELETE", body: string) => Promise<unknown>;
 
 /**
  * Keeps the stored files equal to the editor. Files are named after their save route: "workspace",
- * "styles/<id>" and "looks/<component>".
+ * "styles/<id>" and "components/<id>", which stands for its component.json.
  *
- * Styles and looks go first. The workspace waits until they are all saved, because it may already have
- * dropped a draft that "Update look" moved into a look. Deleting a style comes last, because the server
- * refuses while the workspace on disk still uses it.
+ * Styles and names go first, then the workspace, which may already use a new style. Deleting a style comes
+ * last, because the server refuses while the workspace on disk still uses it.
  */
 export class Saver {
   #files = new Map<string, Tracked>();
@@ -211,6 +216,55 @@ export class Saver {
     this.#announce();
   };
 
+  /** An id for a new style. Files that can't be read keep theirs, or the new style could never be saved. */
+  newStyleId = (name: string): string => {
+    const taken = [...this.#files].flatMap(([file, { content, broken }]) =>
+      file.startsWith("styles/") && (content !== null || broken) ? file.slice("styles/".length).toLowerCase() : [],
+    );
+    return toId(name, taken, "style");
+  };
+
+  // Copying and removing a folder can't wait for autosave: the editor needs the answer first.
+
+  copy = async (component: string, name: string): Promise<string | undefined> => {
+    const answer = await this.#ask<CopyAnswer>(`components/${component}`, "POST", JSON.stringify({ name }));
+    if (!answer) return NO_ANSWER;
+    if ("error" in answer) return reasonFor(answer);
+    const { id, info, fingerprint } = answer;
+    this.#settle(`components/${id}`, info, fingerprint);
+    this.#load({ type: "addVariation", id, from: component, info });
+  };
+
+  remove = async (component: string): Promise<string | undefined> => {
+    const file = `components/${component}`;
+    const base = this.#file(file).fingerprint;
+    const answer = await this.#ask<SaveAnswer>(file, "DELETE", JSON.stringify({ base }));
+    if (!answer) return NO_ANSWER;
+    if ("error" in answer && answer.error !== "unknown") {
+      if (answer.error !== "in-use") return reasonFor(answer);
+      return `It is still used by ${(answer.by ?? []).map((id) => fullName(this.#state, id)).join(", ")}.`;
+    }
+    this.#settle(file, undefined, null);
+    this.#load({ type: "removeVariation", component });
+  };
+
+  async #ask<T>(file: string, method: "POST" | "DELETE", body: string): Promise<T | undefined> {
+    try {
+      return (await this.#send(file, method, body)) as T;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Records what the server has just done, so the change that follows in the editor isn't saved again. */
+  #settle(name: string, data: unknown, fingerprint: string | null) {
+    const file = this.#file(name);
+    file.data = data;
+    file.content = toContent(data);
+    file.conflict = undefined;
+    this.#saved(file, file.content, fingerprint);
+  }
+
   /** A new notice replaces an earlier one with the same title. */
   #notify(title: string, detail: string) {
     this.#notices = [...this.#notices.filter((notice) => notice.title !== title), { kind: "notice", title, detail }];
@@ -265,7 +319,7 @@ export class Saver {
     if (this.#isOffline && !this.#timer && this.#next().length > 0) this.#schedule(RETRY_AFTER);
   }
 
-  /** What can be sent now: styles and looks, then the workspace, then deletions. */
+  /** What can be sent now: styles and names, then the workspace, then deletions. */
   #next(): [string, Tracked][] {
     const unsaved = [...this.#files].filter(([, file]) => isUnsaved(file));
     const first = Math.min(...unsaved.map(([name]) => this.#rank(name)));
@@ -282,9 +336,9 @@ export class Saver {
     file.sending = { content };
     let answer: SaveAnswer | undefined;
     try {
-      answer = await (content === null
+      answer = (await (content === null
         ? this.#send(name, "DELETE", `{"base":${base}}`)
-        : this.#send(name, "PUT", `{"base":${base},"data":${content}}`));
+        : this.#send(name, "PUT", `{"base":${base},"data":${content}}`))) as SaveAnswer;
     } catch {
       // No answer. The change stays, and #run tries again.
     }
@@ -305,12 +359,7 @@ export class Saver {
       this.#take(new Map([[name, { data: JSON.parse(file.saved!), fingerprint: file.fingerprint }]]));
     } else if (answer) {
       file.isRefused = true;
-      file.failure =
-        answer.error === "invalid"
-          ? answer.message
-          : answer.error === "unknown"
-            ? "There is no such component or style any more."
-            : "The app's server refused the change. Open the app at http://localhost or http://127.0.0.1.";
+      file.failure = reasonFor(answer);
     }
     this.#announce();
   }
@@ -384,12 +433,43 @@ export function useAutosave(state: EditorState, dispatch: Dispatch<Action>, file
     };
   }, [saver, router]);
 
-  return { messages, keepMine: saver.keepMine, loadTheirs: saver.loadTheirs, dismiss: saver.dismiss };
+  /** Docs and Specs show files that only the server can read. */
+  const thenRefresh = async (change: Promise<string | undefined>) => {
+    const problem = await change;
+    if (problem === undefined) {
+      saver.startRefresh();
+      router.refresh();
+    }
+    return problem;
+  };
+  return {
+    messages,
+    keepMine: saver.keepMine,
+    loadTheirs: saver.loadTheirs,
+    dismiss: saver.dismiss,
+    newStyleId: saver.newStyleId,
+    copy: (component, name) => thenRefresh(saver.copy(component, name)),
+    remove: (component) => thenRefresh(saver.remove(component)),
+  };
 }
 
 // Helpers
 
-async function request(file: string, method: "PUT" | "DELETE", body: string): Promise<SaveAnswer> {
+function reasonFor(answer: Extract<SaveAnswer, { error: string }>): string {
+  switch (answer.error) {
+    case "invalid":
+    case "failed":
+      return answer.message;
+    case "unknown":
+      return "There is no such component or style any more.";
+    case "changed":
+      return "It was changed a moment ago. Try again.";
+    default:
+      return "The app's server refused the change. Open the app at http://localhost or http://127.0.0.1.";
+  }
+}
+
+async function request(file: string, method: "PUT" | "POST" | "DELETE", body: string): Promise<unknown> {
   const response = await fetch(`/api/${file}`, {
     method,
     headers: { "Content-Type": "application/json" },
@@ -399,8 +479,7 @@ async function request(file: string, method: "PUT" | "DELETE", body: string): Pr
     keepalive: new Blob([body]).size < 60_000,
     signal: AbortSignal.timeout(GIVE_UP_AFTER),
   });
-  if (response.status >= 500) throw new Error(response.statusText);
-  return response.json();
+  return response.json(); // throws when Next answers with an error page of its own
 }
 
 async function isServerUp() {
@@ -424,35 +503,35 @@ function toContent(data: unknown): string | null {
   return data === undefined ? null : JSON.stringify(data);
 }
 
-function editorFiles({ workspace, styles, looks }: EditorState): Map<string, unknown> {
+function editorFiles({ workspace, styles, info }: EditorState): Map<string, unknown> {
   return new Map<string, unknown>([
     [WORKSPACE, workspace],
     ...Object.entries(styles).map(([id, style]) => [`styles/${id}`, style] as const),
-    ...Object.entries(looks).map(([component, look]) => [`looks/${component}`, look] as const),
+    ...Object.entries(info).map(([id, info]) => [`components/${id}`, info] as const),
   ]);
 }
 
-function diskFiles({ workspace, styles, looks }: StoredFiles): Map<string, StoredFile<unknown>> {
+function diskFiles({ workspace, styles, components }: StoredFiles): Map<string, StoredFile<unknown>> {
   return new Map<string, StoredFile<unknown>>([
     [WORKSPACE, workspace],
     ...Object.entries(styles).map(([id, style]) => [`styles/${id}`, style] as const),
-    ...Object.entries(looks).map(([component, look]) => [`looks/${component}`, look] as const),
+    ...Object.entries(components).map(([id, info]) => [`components/${id}`, info] as const),
   ]);
 }
 
-/** The data has been checked by the server. A style without data is removed, and looks without data are empty. */
+/** The data has been checked by the server. A style or name without data is removed. */
 function loadAction(files: Map<string, Disk>): Action {
   const styles: Record<string, unknown> = {};
-  const looks: Record<string, unknown> = {};
+  const info: Record<string, unknown> = {};
   for (const [name, { data }] of files) {
     const [folder, id] = name.split("/");
     if (folder === "styles") styles[id] = data;
-    if (folder === "looks") looks[id] = data ?? {};
+    if (folder === "components") info[id] = data;
   }
-  return { type: "load", styles, looks, workspace: files.get(WORKSPACE)?.data ?? undefined } as Action;
+  return { type: "load", styles, info, workspace: files.get(WORKSPACE)?.data ?? undefined } as Action;
 }
 
 function pathOf(name: string): string {
   const [folder, id] = name.split("/");
-  return folder === "looks" ? `components/${id}/looks.json` : `${name}.json`;
+  return folder === "components" ? `components/${id}/component.json` : `${name}.json`;
 }

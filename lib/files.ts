@@ -3,18 +3,22 @@
 // Everything here is synchronous on purpose. Node finishes one save before it starts the next, so two
 // saves can't both pass the fingerprint check, and a style can't gain a use while it is being deleted.
 import { createHash, randomInt } from "node:crypto";
-import { readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { z } from "zod";
-import { emptyState } from "../editor/store";
+import { readSources } from "./component-source";
 import {
+  componentInfoSchema,
+  copyBodySchema,
+  DEFAULT_STYLE,
   deleteBodySchema,
-  idSchema,
-  looksSchema,
+  isFileId,
   saveBodySchema,
   styleSchema,
+  toId,
   workspaceSchema,
-  type Looks,
+  type ComponentInfo,
+  type CopyAnswer,
   type SaveAnswer,
   type Style,
   type Workspace,
@@ -25,16 +29,19 @@ export type StoredFile<T> = { data: T | null; fingerprint: string | null; error?
 
 export type StoredFiles = {
   styles: Record<string, StoredFile<Style>>;
-  /** By component id. Holds every component, also those without a looks.json. */
-  looks: Record<string, StoredFile<Looks>>;
+  /** By component id. Holds every component, also those without a component.json. */
+  components: Record<string, StoredFile<ComponentInfo>>;
   workspace: StoredFile<Workspace>;
 };
 
-export type Answer = { status: 200 | 400 | 403 | 404 | 409; body: SaveAnswer };
+export type Answer<T = SaveAnswer> = { status: 200 | 400 | 403 | 404 | 409; body: T };
 
 const WORKSPACE = "workspace.json";
 const stylePath = (id: string) => `styles/${id}.json`;
-const looksPath = (component: string) => `components/${component}/looks.json`;
+const folderPath = (component: string) => `components/${component}`;
+const infoPath = (component: string) => `${folderPath(component)}/component.json`;
+/** Deleted variations and styles. Not in git, and the dot keeps it out of the type check. */
+const TRASH = ".trash";
 
 // Reading
 
@@ -42,7 +49,7 @@ export function readFiles(): StoredFiles {
   const styleIds = list("styles").flatMap((entry) => (entry.isFile() && entry.name.endsWith(".json") ? basename(entry.name, ".json") : []));
   return {
     styles: Object.fromEntries(styleIds.map((id) => [id, readStyle(id)])),
-    looks: Object.fromEntries(componentIds().map((id) => [id, read(looksPath(id), looksSchema)])),
+    components: Object.fromEntries(componentIds().map((id) => [id, read(infoPath(id), componentInfoSchema)])),
     workspace: readWorkspace(),
   };
 }
@@ -104,11 +111,67 @@ export function saveStyle(id: string, body: unknown): Answer {
   return save(stylePath(id), styleSchema, body);
 }
 
-export function saveLooks(component: string, body: unknown): Answer {
-  if (!componentIds().includes(component)) return notFound;
-  return save(looksPath(component), looksSchema, body);
+export function saveComponent(id: string, body: unknown): Answer {
+  if (!componentIds().includes(id)) return notFound;
+  return save(infoPath(id), componentInfoSchema, body);
 }
 
+/** Copies a component's folder. A copy of a variation belongs to the same component as that variation. */
+export function copyComponent(id: string, body: unknown): Answer<CopyAnswer> {
+  if (!isDevelopment()) return forbidden;
+  if (!componentIds().includes(id)) return notFound;
+  const parsed = copyBodySchema.safeParse(body);
+  if (!parsed.success) return invalid(z.prettifyError(parsed.error));
+  const source = read(infoPath(id), componentInfoSchema);
+  if (source.error) return invalid(source.error);
+
+  const variationOf = source.data?.variationOf ?? id;
+  const info: ComponentInfo = { name: parsed.data.name, variationOf };
+  const taken = list("components").map((entry) => entry.name.toLowerCase());
+  const copy = toId(`${variationOf} ${info.name}`, taken, "component");
+  const content = toFile(info);
+
+  // Put together elsewhere, so the app never loads half a component.
+  const temporary = `${TRASH}/${copy}.${process.pid}.tmp`;
+  try {
+    mkdirSync(path(TRASH), { recursive: true });
+    retry(() =>
+      cpSync(path(folderPath(id)), path(temporary), {
+        recursive: true,
+        filter: (file) => !/\.(test\.[jt]sx?|tmp)$/.test(file),
+      }),
+    );
+    writeFileSync(path(`${temporary}/component.json`), content);
+    retry(() => renameSync(path(temporary), path(folderPath(copy))));
+  } finally {
+    rmSync(path(temporary), { recursive: true, force: true });
+  }
+  return { status: 200, body: { id: copy, info, fingerprint: hash(content) } };
+}
+
+/** Moves a variation to the trash folder. */
+export function deleteComponent(id: string, body: unknown): Answer {
+  if (!isDevelopment()) return forbidden;
+  const ids = componentIds();
+  if (!ids.includes(id)) return notFound;
+  const parsed = deleteBodySchema.safeParse(body);
+  if (!parsed.success) return invalid(z.prettifyError(parsed.error));
+
+  const current = read(infoPath(id), componentInfoSchema);
+  if (current.error) return invalid(current.error);
+  if (current.fingerprint !== parsed.data.base) return changed(current);
+  if (current.data?.variationOf === undefined) return invalid("Only variations can be deleted here.");
+
+  const by = Object.entries(readSources(ids)).flatMap(([other, { uses }]) => (uses.includes(id) ? other : []));
+  if (by.length > 0) return { status: 409, body: { error: "in-use", by } };
+
+  mkdirSync(path(TRASH), { recursive: true });
+  const trashed = toId(id, list(TRASH).map((entry) => entry.name), "component");
+  retry(() => renameSync(path(folderPath(id)), path(`${TRASH}/${trashed}`)));
+  return { status: 200, body: { fingerprint: null } };
+}
+
+/** Moves a style to the trash folder. */
 export function deleteStyle(id: string, body: unknown): Answer {
   if (!isDevelopment()) return forbidden;
   if (!isFileId(id)) return notFound;
@@ -120,9 +183,11 @@ export function deleteStyle(id: string, body: unknown): Answer {
   if (current.fingerprint === null) return notFound;
   if (current.fingerprint !== parsed.data.base) return changed(current);
 
-  if ((readWorkspace().data ?? emptyState.workspace).activeStyle === id) return { status: 409, body: { error: "in-use" } };
+  if ((readWorkspace().data?.activeStyle ?? DEFAULT_STYLE) === id) return { status: 409, body: { error: "in-use" } };
 
-  retry(() => rmSync(path(stylePath(id))));
+  mkdirSync(path(TRASH), { recursive: true });
+  const trashed = toId(id, list(TRASH).map((entry) => basename(entry.name, ".json")), "style");
+  retry(() => renameSync(path(stylePath(id)), path(`${TRASH}/${trashed}.json`)));
   return { status: 200, body: { fingerprint: null } };
 }
 
@@ -135,7 +200,7 @@ function save<T>(file: string, schema: z.ZodType<T>, body: unknown, readCurrent 
   // A broken workspace has just been moved aside. Any other broken file is yours to fix, so it is never overwritten.
   if (current.error && file !== WORKSPACE) return invalid(current.error);
 
-  const content = `${JSON.stringify(parsed.data.data, null, 2)}\n`;
+  const content = toFile(parsed.data.data);
   const fingerprint = hash(content);
   // Already saved: the answer to an earlier, identical request got lost on the way back.
   if (current.fingerprint === fingerprint) return { status: 200, body: { fingerprint } };
@@ -159,9 +224,9 @@ function write(file: string, content: string) {
 
 // Helpers
 
-const forbidden: Answer = { status: 403, body: { error: "forbidden" } };
-const notFound: Answer = { status: 404, body: { error: "unknown" } };
-const invalid = (message: string): Answer => ({ status: 400, body: { error: "invalid", message } });
+const forbidden = { status: 403, body: { error: "forbidden" } } satisfies Answer;
+const notFound = { status: 404, body: { error: "unknown" } } satisfies Answer;
+const invalid = (message: string) => ({ status: 400, body: { error: "invalid", message } }) satisfies Answer;
 const changed = ({ fingerprint, data }: StoredFile<unknown>): Answer => ({
   status: 409,
   body: { error: "changed", fingerprint, data },
@@ -171,14 +236,13 @@ function isDevelopment() {
   return process.env.NODE_ENV === "development";
 }
 
-/** Also refuses the names Windows keeps for devices, like toId() in schema.ts. */
-function isFileId(id: string) {
-  return idSchema.safeParse(id).success && !/^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(id);
-}
-
 /** `file` is always built from a checked id, never from a request. */
 function path(file: string) {
   return join(/* turbopackIgnore: true */ process.cwd(), file);
+}
+
+function toFile(data: unknown) {
+  return `${JSON.stringify(data, null, 2)}\n`;
 }
 
 function hash(content: string | Buffer) {
@@ -200,7 +264,10 @@ function retry<T>(action: () => T): T {
     try {
       return action();
     } catch (error) {
-      if (!hasCode(error, "EPERM", "EACCES", "EBUSY") || Date.now() > giveUpAt) throw error;
+      if (!hasCode(error, "EPERM", "EACCES", "EBUSY")) throw error;
+      if (Date.now() > giveUpAt) {
+        throw new Error(`The file is read-only, or another program has it open. ${(error as Error).message}`, { cause: error });
+      }
       if (attempt > 100) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, randomInt(5, 50));
     }
   }

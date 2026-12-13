@@ -1,7 +1,6 @@
 import type { ComponentSettings } from "../../lib/schema";
 
 export default {
-  name: "Button",
   group: "atom",
   variants: ["default"],
   settings: {

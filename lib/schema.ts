@@ -14,8 +14,13 @@ const keySchema = z.string().regex(/^[a-zA-Z][a-zA-Z0-9]*$/);
 /** Windows can't reliably create files with these names, whatever the extension. */
 const reservedOnWindows = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/;
 
+/** Whether a style or component can be stored under this id. */
+export function isFileId(id: string): boolean {
+  return idSchema.safeParse(id).success && !reservedOnWindows.test(id);
+}
+
 /** A permanent id from a first name. `fallback` is for names with no Latin letters or digits. */
-export function toId(name: string, taken: Iterable<string>, fallback: "style" | "look"): string {
+export function toId(name: string, taken: Iterable<string>, fallback: "style" | "component"): string {
   const base =
     name
       .normalize("NFKD")
@@ -31,6 +36,9 @@ export function toId(name: string, taken: Iterable<string>, fallback: "style" | 
 }
 
 // Styles
+
+/** Active when nothing else is. */
+export const DEFAULT_STYLE = "warm-neutral";
 
 export const colorTokens = [
   "background",
@@ -95,12 +103,11 @@ export const styleSchema = z.strictObject({
 export type Style = z.infer<typeof styleSchema>;
 export type Styles = Record<string, Style>;
 
-/** Any part of a style: one edit in the styles modal. */
-const styleValuesSchema = z.strictObject({
-  colors: z.partialRecord(tokenSchema, colorSchema.partial()).optional(),
-  type: typeSchema.partial().optional(),
-});
-export type StyleValues = z.infer<typeof styleValuesSchema>;
+/** Any part of a style: one edit in the styles panel. */
+export type StyleValues = {
+  colors?: Partial<Record<ColorToken, Partial<z.infer<typeof colorSchema>>>>;
+  type?: Partial<Style["type"]>;
+};
 
 // Component settings (components/*/settings.ts)
 
@@ -133,7 +140,6 @@ const settingSchema = z.discriminatedUnion("type", [
 export type Setting = z.infer<typeof settingSchema>;
 
 export const componentSettingsSchema = z.strictObject({
-  name: nameSchema,
   group: groupSchema,
   /** The first variant and the first state are the defaults. */
   variants: z.array(z.string().min(1)).min(1),
@@ -143,6 +149,35 @@ export const componentSettingsSchema = z.strictObject({
 });
 export type ComponentSettings = z.infer<typeof componentSettingsSchema>;
 export type Components = Record<string, ComponentSettings>;
+export type BrokenComponent = { path: string; detail: string };
+
+/**
+ * Sorts out what the settings.ts files export, by folder name. The type check would find a mistake too, but
+ * the dev server doesn't run it, and one component without `states` would take the whole editor down.
+ */
+export function checkComponents(found: Record<string, unknown>): { components: Components; broken: BrokenComponent[] } {
+  const components: Components = {};
+  const broken: BrokenComponent[] = [];
+  for (const [id, settings] of Object.entries(found)) {
+    const result = componentSettingsSchema.safeParse(settings);
+    if (!isFileId(id)) {
+      broken.push({ path: `components/${id}`, detail: "The folder name needs only lowercase letters, digits and hyphens." });
+    } else if (!result.success) {
+      broken.push({ path: `components/${id}/settings.ts`, detail: z.prettifyError(result.error) });
+    } else components[id] = result.data;
+  }
+  return { components, broken };
+}
+
+// Component names (components/*/component.json)
+
+/** Apart from settings.ts, so the editor can rename a component without writing code. */
+export const componentInfoSchema = z.strictObject({
+  name: nameSchema,
+  /** The id of the component this one is a variation of. */
+  variationOf: idSchema.optional(),
+});
+export type ComponentInfo = z.infer<typeof componentInfoSchema>;
 
 export type SettingValue = string | number | boolean;
 
@@ -159,7 +194,7 @@ export function isValidSetting(setting: Setting, value: SettingValue): boolean {
   }
 }
 
-// Looks (components/*/looks.json) and drafts
+// Drafts
 
 // Not strict: files saved when components had style overrides still load, without them.
 const setupSchema = z.object({
@@ -169,20 +204,16 @@ const setupSchema = z.object({
 });
 export type Setup = z.infer<typeof setupSchema>;
 
-export const looksSchema = z.record(idSchema, setupSchema.extend({ name: nameSchema }));
-/** One component's looks, by look id. */
-export type Looks = z.infer<typeof looksSchema>;
-
 // Workspace (workspace.json)
 
 export const zoomLimits = { min: 0.25, max: 2 } as const;
 
-const previewSchema = z.strictObject({
+// Not strict: the "look" that previews had before variations is dropped.
+const previewSchema = z.object({
   component: idSchema,
-  look: idSchema.nullable(),
   state: z.string(),
-  /** Keys are "component" or "component/look". */
-  drafts: z.record(z.string().regex(/^[a-z0-9-]+(\/[a-z0-9-]+)?$/), setupSchema),
+  /** By component id. */
+  drafts: z.record(idSchema, setupSchema),
 });
 export type Preview = z.infer<typeof previewSchema>;
 
@@ -199,13 +230,17 @@ export const workspaceSchema = z.object({
 });
 export type Workspace = z.infer<typeof workspaceSchema>;
 
-export function draftKey(component: string, look: string | null): string {
-  return look === null ? component : `${component}/${look}`;
-}
-
 // Messages between editor and preview
 
-export type ToEditor = { type: "ready" } | { type: "select" };
+export type ToEditor = { type: "ready" } | { type: "select" } | { type: "size"; size: PreviewSize };
+/** In whole pixels, with the space around the component. */
+export type PreviewSize = {
+  /** What the component takes when nothing limits its width. */
+  width: number;
+  height: number;
+  /** The height at the width it has now. */
+  currentHeight: number;
+};
 export type ToPreview = { type: "state"; state: PreviewState };
 export type PreviewState = {
   component: string;
@@ -224,11 +259,20 @@ export type PreviewState = {
 const baseSchema = z.string().regex(/^[0-9a-f]{64}$/).nullable();
 export const saveBodySchema = <T extends z.ZodType>(data: T) => z.strictObject({ base: baseSchema, data });
 export const deleteBodySchema = z.strictObject({ base: baseSchema });
+export const copyBodySchema = z.strictObject({ name: nameSchema });
 
 export type SaveAnswer =
   | { fingerprint: string | null }
   | { error: "invalid"; message: string }
+  /** The server tried, but for example the file is read-only. */
+  | { error: "failed"; message: string }
   | { error: "forbidden" }
   | { error: "unknown" }
   | { error: "changed"; fingerprint: string | null; data: unknown }
-  | { error: "in-use" };
+  /** `by` holds the ids of the components that use it. */
+  | { error: "in-use"; by?: string[] };
+
+/** A new variation: its id, and what its component.json holds. */
+export type CopyAnswer =
+  | { id: string; info: ComponentInfo; fingerprint: string }
+  | Extract<SaveAnswer, { error: "invalid" | "failed" | "forbidden" | "unknown" }>;

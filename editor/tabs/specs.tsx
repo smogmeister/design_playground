@@ -5,13 +5,14 @@ import { Section } from "@astryxdesign/core/Section";
 import { Table } from "@astryxdesign/core/Table";
 import { Heading, Text } from "@astryxdesign/core/Text";
 import { own, type Setting } from "../../lib/schema";
+import { fullName } from "../store";
 import { SourceCode, usedNames, type AboutProps } from "./docs";
 import { PanelSection } from "./section";
 
 /** Generated from settings.ts and the code, with the names the code uses. */
 export function SpecsTab({ state, component, source }: AboutProps) {
   const specs = component === undefined ? undefined : own(state.components, component);
-  if (!specs) return null;
+  if (component === undefined || !specs) return null;
 
   const settings = Object.entries(specs.settings).map(([name, setting]) => ({
     name,
@@ -23,7 +24,7 @@ export function SpecsTab({ state, component, source }: AboutProps) {
     <VStack>
       <Section variant="transparent" padding={4}>
         <VStack gap={3}>
-          <Heading level={2}>{specs.name}</Heading>
+          <Heading level={2}>{fullName(state, component)}</Heading>
           <MetadataList label={{ width: 72 }}>
             <MetadataListItem label="Variants">
               <Names names={specs.variants} />

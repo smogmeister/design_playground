@@ -1,7 +1,7 @@
 import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { Selector } from "@astryxdesign/core/Selector";
 import { Switch } from "@astryxdesign/core/Switch";
-import { TextInput } from "@astryxdesign/core/TextInput";
+import { TextArea } from "@astryxdesign/core/TextArea";
 import type { Setting, SettingValue } from "../../lib/schema";
 import { label } from "./label";
 
@@ -59,7 +59,15 @@ export function SettingField({ name, setting, value, onChange }: SettingProps) {
       );
     case "text":
       return (
-        <TextInput label={label(name)} width="100%" value={value as string} onChange={(value) => onChange(value)} />
+        // One line, and taller when the text needs it.
+        <TextArea
+          label={label(name)}
+          width="100%"
+          rows={1}
+          controlClassName="[&_textarea]:field-sizing-content [&_textarea]:resize-none"
+          value={value as string}
+          onChange={(value) => onChange(value)}
+        />
       );
   }
 }

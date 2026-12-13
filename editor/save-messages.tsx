@@ -1,5 +1,6 @@
 import { Banner, type BannerProps } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
+import { useEntryAnimation } from "@astryxdesign/core/hooks";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { useRef } from "react";
 import type { Message, Saves } from "./autosave";
@@ -15,16 +16,21 @@ export function SaveMessages({ saves }: { saves: Saves }) {
     <VStack ref={list} role="group" aria-label="Messages" tabIndex={-1} className="overflow-hidden rounded-lg outline-none not-empty:mt-2">
       {saves.messages.map((message) => {
         const props = toBanner(message, saves, answer);
-        return <Banner key={`${props.title}`} container="section" role="alert" {...props} />;
+        return <NewBanner key={`${props.title}`} container="section" role="alert" {...props} />;
       })}
     </VStack>
   );
 }
 
+/** Slides in, except when the page loads with it. */
+function NewBanner(props: BannerProps) {
+  return <Banner {...props} xstyle={useEntryAnimation("slideDown")} />;
+}
+
 type Answer = (action: () => void) => () => void;
 
 function toBanner(message: Message, { keepMine, loadTheirs, dismiss }: Saves, answer: Answer): BannerProps {
-  // The workspace waits for the other files, and it holds everything that is not a style or a look.
+  // The workspace waits for the other files, and it holds everything that is not a style or a name.
   const waiting = "path" in message && message.path !== "workspace.json" ? " Your other changes are saved after that." : "";
   switch (message.kind) {
     case "offline":
@@ -44,7 +50,7 @@ function toBanner(message: Message, { keepMine, loadTheirs, dismiss }: Saves, an
       return {
         status: "error",
         title: `${message.path} can't be read`,
-        description: `The app won't overwrite it, so please correct the file. ${message.detail}`,
+        description: `The app won't overwrite it, so please correct it yourself. ${message.detail}`,
       };
     case "changed":
       return {

@@ -635,6 +635,13 @@ export const ivoryTheme = {
       "base": {
         "padding": "var(--spacing-3)"
       }
+    },
+    "dialog": {
+      "base": {
+        "::backdrop": {
+          "backdropFilter": "blur(4px)"
+        }
+      }
     }
   },
   __onDark: {
