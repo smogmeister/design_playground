@@ -5,7 +5,6 @@ import { HStack } from "@astryxdesign/core/Layout";
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { Selector } from "@astryxdesign/core/Selector";
 import { VisuallyHidden } from "@astryxdesign/core/VisuallyHidden";
-import type { Ref } from "react";
 import { own, type Workspace } from "../lib/schema";
 import type { EditorProps } from "./editor";
 import { MoonIcon, SunIcon, SystemIcon } from "./icons";
@@ -42,11 +41,10 @@ function ModeIcon({ mode }: { mode: Workspace["mode"] }) {
 
 type Props = EditorProps & {
   onOpenStyles: () => void;
-  styleButton: Ref<HTMLButtonElement>;
   className?: string;
 };
 
-export function Toolbar({ state, dispatch, onOpenStyles, styleButton, className }: Props) {
+export function Toolbar({ state, dispatch, onOpenStyles, className }: Props) {
   const { view, activeStyle, mode, zoom } = state.workspace;
   // The file may hold a zoom between the steps.
   const zooms = [...new Set([...zoomSteps, zoom])].sort((a, b) => a - b);
@@ -86,7 +84,6 @@ export function Toolbar({ state, dispatch, onOpenStyles, styleButton, className 
           />
         </HStack>
         <Selector
-          ref={styleButton}
           label="Active style"
           isLabelHidden
           width={208}

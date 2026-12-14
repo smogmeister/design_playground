@@ -90,7 +90,7 @@ test("a reset can be undone until the preview changes again", () => {
   assert.equal(run(later, undo), later);
 });
 
-test("Grid always holds the component that Controls change", () => {
+test("Grid always holds the selected component", () => {
   const card: Action = { type: "grid", target: { component: "card" } };
   const picked = run(start, card);
   assert.equal(selected(picked).component, "card");
@@ -155,7 +155,7 @@ test("removing a variation shows its component instead, everywhere, and drops it
   const { "card-quiet": _, ...left } = two.components;
   // The folder can be seen to disappear before the server has answered.
   for (const state of [two, run(two, { type: "load", components: left })]) {
-    const removed = run(state, { type: "removeVariation", component: "card-quiet" });
+    const removed = run(state, { type: "removeComponent", component: "card-quiet" });
     assert.deepEqual(removed.workspace.previews.map(({ component, drafts }) => ({ component, drafts })), [
       { component: "card", drafts: {} },
       { component: "card", drafts: {} },
@@ -164,6 +164,17 @@ test("removing a variation shows its component instead, everywhere, and drops it
     assert.deepEqual(Object.keys(removed.components), ["button", "card"]);
     assert.deepEqual(removed.info, info);
   }
+});
+
+test("removing a component shows another one, and the last one leaves nothing to show", () => {
+  const before = run(start, showCard, padding("lg"), { type: "grid", target: { component: "card" } });
+  const removed = run(before, { type: "removeComponent", component: "card" });
+  assert.deepEqual(selected(removed), { component: "button", state: "default", drafts: {} });
+  assert.deepEqual(removed.workspace.grid, { group: "atom" });
+  assertSavable(removed);
+  const empty = run(removed, { type: "removeComponent", component: "button" });
+  assert.equal(previewState(empty, selected(empty)), undefined);
+  assertSavable(empty);
 });
 
 test("a variation of nothing, or of a variation, stands on its own", () => {

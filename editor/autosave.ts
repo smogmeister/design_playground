@@ -2,7 +2,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore, type Dispatch } from "react";
 import type { StoredFile, StoredFiles } from "../lib/files";
 import { toId, type CopyAnswer, type SaveAnswer } from "../lib/schema";
-import { fullName, reducer, type Action, type EditorState } from "./store";
+import { fullName, parentOf, reducer, type Action, type EditorState } from "./store";
 
 const SAVE_AFTER = 300;
 const RETRY_AFTER = 3000;
@@ -43,7 +43,7 @@ export type Saves = {
   newStyleId: (name: string) => string;
   /** Makes a variation and shows it. Answers with the reason if it didn't work. */
   copy: (component: string, name: string) => Promise<string | undefined>;
-  /** Moves a variation to the trash folder. Answers with the reason if it didn't work. */
+  /** Moves a component and its variations to the trash folder. Answers with the reason if it didn't work. */
   remove: (component: string) => Promise<string | undefined>;
 };
 
@@ -238,14 +238,19 @@ export class Saver {
   remove = async (component: string): Promise<string | undefined> => {
     const file = `components/${component}`;
     const base = this.#file(file).fingerprint;
+    // Listed now: the folders can be seen to disappear before the server has answered.
+    const variations = Object.keys(this.#state.components).filter((id) => parentOf(this.#state, id) === component);
     const answer = await this.#ask<SaveAnswer>(file, "DELETE", JSON.stringify({ base }));
     if (!answer) return NO_ANSWER;
     if ("error" in answer && answer.error !== "unknown") {
       if (answer.error !== "in-use") return reasonFor(answer);
-      return `It is still used by ${(answer.by ?? []).map((id) => fullName(this.#state, id)).join(", ")}.`;
+      return `It ${variations.length > 0 ? "or one of its variations " : ""}is still used by ${(answer.by ?? []).map((id) => fullName(this.#state, id)).join(", ")}.`;
     }
-    this.#settle(file, undefined, null);
-    this.#load({ type: "removeVariation", component });
+    // If the folder was already gone, the server has left the variations alone.
+    for (const id of "error" in answer ? [component] : [...variations, component]) {
+      this.#settle(`components/${id}`, undefined, null);
+      this.#load({ type: "removeComponent", component: id });
+    }
   };
 
   async #ask<T>(file: string, method: "POST" | "DELETE", body: string): Promise<T | undefined> {

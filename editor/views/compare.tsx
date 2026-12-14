@@ -23,7 +23,7 @@ const BORDER = 4;
 /** Room for a preview, in pixels, also when its component is small. */
 const MIN_HEIGHT = 240;
 
-/** All previews side by side, or below each other when they need the width. Controls change the selected one. */
+/** All previews side by side, or below each other when they need the width. Focus opens the selected one, with its controls. */
 export function CompareView({ state, dispatch }: EditorProps) {
   const [removing, setRemoving] = useState<number | null>(null);
   // What each preview needs, and for which content. While the content is the same the width only grows: a
@@ -74,9 +74,9 @@ export function CompareView({ state, dispatch }: EditorProps) {
             const isSelected = index === selected;
             const select = () => dispatch({ type: "select", preview: index });
             const content = JSON.stringify([zoom, shown]);
+            const variants = shown ? state.components[shown.component].variants : [];
             // Tells previews of the same component apart.
-            const variant =
-              shown && state.components[shown.component].variants.length > 1 ? label(shown.variant) : undefined;
+            const variant = shown && variants.length > 1 ? label(shown.variant) : undefined;
             const name = `Preview ${index + 1}`;
             return (
               <Card
@@ -92,7 +92,7 @@ export function CompareView({ state, dispatch }: EditorProps) {
                 onFocus={select}
               >
                 <VStack className="size-full">
-                  <HStack gap={2} padding={2} vAlign="center">
+                  <HStack gap={2} padding={2} vAlign="center" wrap="wrap">
                     <Selector
                       label={`Component in preview ${index + 1}`}
                       isLabelHidden
@@ -104,21 +104,33 @@ export function CompareView({ state, dispatch }: EditorProps) {
                         dispatch({ type: "show", component: String(value) });
                       }}
                     />
-                    <Text type="supporting" maxLines={1} className="min-w-0 flex-1">
-                      {variant}
-                    </Text>
-                    {isSelected && <Text type="supporting">Selected</Text>}
-                    {previews.length > 2 && (
-                      <IconButton
-                        label={`Remove preview ${index + 1}`}
-                        tooltip="Remove"
+                    {shown && variants.length > 1 && (
+                      <Selector
+                        label={`Variant in preview ${index + 1}`}
+                        isLabelHidden
                         size="sm"
-                        variant="ghost"
-                        icon={<Icon icon="close" />}
-                        // A preview also keeps drafts of components it showed earlier.
-                        onClick={() => (Object.keys(preview.drafts).length > 0 ? setRemoving(index) : remove(index))}
+                        options={variants.map((variant) => ({ value: variant, label: label(variant) }))}
+                        value={shown.variant}
+                        onChange={(variant) => {
+                          select();
+                          dispatch({ type: "variant", variant: String(variant) });
+                        }}
                       />
                     )}
+                    <HStack gap={2} vAlign="center" className="ms-auto">
+                      {isSelected && <Text type="supporting">Selected</Text>}
+                      {previews.length > 2 && (
+                        <IconButton
+                          label={`Remove preview ${index + 1}`}
+                          tooltip="Remove"
+                          size="sm"
+                          variant="ghost"
+                          icon={<Icon icon="close" />}
+                          // A preview also keeps drafts of components it showed earlier.
+                          onClick={() => (Object.keys(preview.drafts).length > 0 ? setRemoving(index) : remove(index))}
+                        />
+                      )}
+                    </HStack>
                   </HStack>
                   <VStack className="flex-1" style={{ minHeight: Math.max(MIN_HEIGHT, (sizes[index]?.height ?? 0) * zoom) }}>
                     {shown && (

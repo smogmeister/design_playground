@@ -109,7 +109,9 @@ export async function findProblems(root: string): Promise<string[]> {
     if (/["'`]@astryxdesign\//.test(source)) {
       problems.push(`${file}: imports Astryx, which is only for the editor. Build it with plain Tailwind instead.`);
     }
-    for (const { line, problem } of hardCoded(file, source)) problems.push(`${file}:${line}: ${problem}.`);
+    if (!own(components, id)?.ownColors) {
+      for (const { line, problem } of hardCoded(file, source)) problems.push(`${file}:${line}: ${problem}.`);
+    }
 
     const isCode = !file.endsWith(".css");
     if (isCode && importedFiles(file, source).some((path) => /^(editor|app\/\(editor\))(\/|$)/.test(path))) {
@@ -144,10 +146,18 @@ export async function findProblems(root: string): Promise<string[]> {
   function checkPair(message: (problem: string) => string, where: string, [text, background]: string[], on: [string, string], mode: Mode) {
     const ratio = contrast(...on);
     if (ratio >= minimumContrast) return;
-    // Rounded down, so 4.499 doesn't show as 4.50.
-    const shown = (Math.floor(ratio * 100) / 100).toFixed(2);
-    const key = message(`\`${text}\` text on \`${background}\` is ${shown}:1 in ${mode} mode (${on.join(" on ")}), but needs ${minimumContrast}:1`);
+    const key = message(`\`${text}\` text on \`${background}\` is ${roundDown(ratio)}:1 in ${mode} mode (${on.join(" on ")}), but needs ${minimumContrast}:1`);
     lowContrast.set(key, (lowContrast.get(key) ?? new Set()).add(where));
+  }
+
+  for (const [id, { ownColors = [] }] of Object.entries(components)) {
+    for (const [text, background] of ownColors) {
+      const ratio = contrast(text, background);
+      if (ratio >= minimumContrast) continue;
+      problems.push(
+        `components/${id}/settings.ts: ${text} text on ${background} is ${roundDown(ratio)}:1, but needs ${minimumContrast}:1. Change one of the two colours, here and in the component.`,
+      );
+    }
   }
 
   for (const [styleId, style] of Object.entries(styles)) {
@@ -163,5 +173,8 @@ export async function findProblems(root: string): Promise<string[]> {
 
   return [...problems, ...[...lowContrast].map(([problem, where]) => `${problem}: ${[...where].join(", ")}.`)];
 }
+
+/** So 4.499 doesn't show as 4.50. */
+const roundDown = (ratio: number) => (Math.floor(ratio * 100) / 100).toFixed(2);
 
 const badName = (kind: string) => `the ${kind} name needs only lowercase letters, digits and hyphens, at most 60. Rename it.`;

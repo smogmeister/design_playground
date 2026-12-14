@@ -63,6 +63,8 @@ export type ColorToken = (typeof colorTokens)[number];
 export const fonts = {
   "hanken-grotesk": { name: "Hanken Grotesk", css: "var(--pg-face-hanken-grotesk, system-ui), sans-serif" },
   "source-serif-4": { name: "Source Serif 4", css: "var(--pg-face-source-serif-4, serif), serif" },
+  "plus-jakarta-sans": { name: "Plus Jakarta Sans", css: "var(--pg-face-plus-jakarta-sans, system-ui), sans-serif" },
+  zodiak: { name: "Zodiak", css: "var(--pg-face-zodiak, serif), serif" },
   system: { name: "System", css: "system-ui, sans-serif" },
 } as const;
 export type FontId = keyof typeof fonts;
@@ -146,6 +148,8 @@ export const componentSettingsSchema = z.strictObject({
   settings: z.record(keySchema, settingSchema),
   states: z.array(z.string().min(1)).min(1),
   pairs: z.array(z.tuple([tokenSchema, tokenSchema])),
+  /** Only for a component that keeps its own colours and fonts in every style: each text colour and what is behind it. */
+  ownColors: z.array(z.tuple([hexSchema, hexSchema])).min(1).optional(),
 });
 export type ComponentSettings = z.infer<typeof componentSettingsSchema>;
 export type Components = Record<string, ComponentSettings>;

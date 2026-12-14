@@ -34,15 +34,20 @@ const colors: Record<ColorToken, { name: string; group: (typeof groups)[number] 
   "on-error": { name: "Text on error", group: "Status" },
 };
 
+// The two columns of colour fields, also used by the words above them.
+const COLUMN = 124;
 const modes: Mode[] = ["light", "dark"];
 
-/** A titled card. */
-function FieldGroup({ title, children }: { title: string; children: ReactNode }) {
+/** A titled card. `end` sits across from the title. */
+function FieldGroup({ title, end, children }: { title: string; end?: ReactNode; children: ReactNode }) {
   return (
     <VStack gap={2}>
-      <Heading level={4} accessibilityLevel={3} className="px-3">
-        {title}
-      </Heading>
+      <HStack gap={2} vAlign="center" className="px-3">
+        <Heading level={4} accessibilityLevel={3} className="flex-1">
+          {title}
+        </Heading>
+        {end}
+      </HStack>
       <Card padding={0}>{children}</Card>
     </VStack>
   );
@@ -65,46 +70,45 @@ export function ColorFields({ values, names, onChange, onRename }: ColorFieldsPr
     const initialName = colors[token].name;
     const name = names?.[token] ?? initialName;
     return (
-      <VStack key={token} gap={1} className="border-t border-border px-3 pt-1 pb-3">
-        <HStack gap={2} vAlign="center">
-          <CheckedInput
-            label={`Name of ${token}`}
-            isLabelHidden
-            width="100%"
-            containerClassName="min-w-0 flex-1"
-            // Reads as text until you point at it or type in it. The negative margin lines the text up with the title.
-            controlClassName="-ms-2 bg-transparent not-hover:not-focus-within:border-transparent"
-            value={name}
-            // Empty brings back the default name.
-            parse={(text) => (text.trim() === "" ? initialName : nameSchema.safeParse(text).data)}
-            error="Use up to 60 characters"
-            onChange={(name) => onRename?.(token, name === initialName ? "" : name)}
+      <HStack key={token} gap={2} vAlign="center" className="border-border px-3 py-1 not-first:border-t">
+        <CheckedInput
+          label={`Name of ${token}`}
+          isLabelHidden
+          width="100%"
+          containerClassName="min-w-0 flex-1"
+          // Reads as text until you point at it or type in it. The negative margin lines the text up with the title.
+          controlClassName="-ms-2 bg-transparent not-hover:not-focus-within:border-transparent"
+          value={name}
+          // Empty brings back the default name.
+          parse={(text) => (text.trim() === "" ? initialName : nameSchema.safeParse(text).data)}
+          error="Use up to 60 characters"
+          onChange={(name) => onRename?.(token, name === initialName ? "" : name)}
+        />
+        {/* What the code calls it, also after renaming. Narrow windows need the room for the name. */}
+        <Text type="supporting" className="w-24 shrink-0 max-lg:hidden">
+          {token}
+        </Text>
+        {modes.map((mode) => (
+          <ColorField
+            key={mode}
+            label={`${name}, ${mode}`}
+            value={values[token][mode]}
+            onChange={(color) => onChange({ colors: { [token]: { [mode]: color } } })}
           />
-          {/* What the code calls it, also after renaming. */}
-          <Text type="supporting" className="shrink-0">
-            {token}
-          </Text>
-        </HStack>
-        <Grid columns={2} gap={2}>
-          {modes.map((mode) => (
-            <ColorField
-              key={mode}
-              label={`${name}, ${mode}`}
-              value={values[token][mode]}
-              onChange={(color) => onChange({ colors: { [token]: { [mode]: color } } })}
-            />
-          ))}
-        </Grid>
-      </VStack>
+        ))}
+      </HStack>
     );
   };
   return groups.map((group) => (
-    <FieldGroup key={group} title={group}>
-      {/* Above the two columns of colour fields. */}
-      <Grid columns={2} gap={2} className="px-3 py-2">
-        <Text type="supporting">Light</Text>
-        <Text type="supporting">Dark</Text>
-      </Grid>
+    <FieldGroup
+      key={group}
+      title={group}
+      end={["Light", "Dark"].map((mode) => (
+        <HStack key={mode} width={COLUMN}>
+          <Text type="supporting">{mode}</Text>
+        </HStack>
+      ))}
+    >
       {colorTokens.filter((token) => colors[token].group === group).map(row)}
     </FieldGroup>
   ));
@@ -115,7 +119,7 @@ function ColorField({ label, value, onChange }: { label: string; value: string; 
     <CheckedInput
       label={label}
       isLabelHidden
-      width="100%"
+      width={COLUMN}
       controlClassName="ps-0.75 tabular-nums"
       hasSpellCheck={false}
       startIcon={
@@ -145,7 +149,7 @@ export function TypeFields({ values, onChange }: FieldsProps<Style["type"]>) {
   return (
     <>
       <FieldGroup title="Fonts">
-        <Grid columns={1} gap={3} className="p-3">
+        <Grid columns={3} gap={3} className="p-3">
           <Selector
             label="Heading font"
             width="100%"
@@ -170,7 +174,7 @@ export function TypeFields({ values, onChange }: FieldsProps<Style["type"]>) {
         </Grid>
       </FieldGroup>
       <FieldGroup title="Sizes">
-        <Grid columns={2} gap={3} className="p-3">
+        <Grid columns={3} gap={3} className="p-3">
           {/* Stored in rem, so text still follows the reader's browser setting. */}
           <NumberInput
             label="Base size"

@@ -69,7 +69,7 @@ export type Action =
   | { type: "renameComponent"; component: string; name: string }
   // These two follow after the server has copied or removed the folder. Use Saver's copy() and remove().
   | { type: "addVariation"; id: string; from: string; info: ComponentInfo }
-  | { type: "removeVariation"; component: string }
+  | { type: "removeComponent"; component: string }
   // Styles
   | { type: "addStyle"; id: string; from: string; name: string } // a copy. Get the id from Saver's newStyleId().
   | { type: "renameStyle"; style: string; name: string }
@@ -110,7 +110,7 @@ function reduce(state: EditorState, action: Action): EditorState {
     case "grid": {
       const next = setWorkspace(state, { view: "grid", grid: action.target });
       const shown = gridComponents(next);
-      // Controls change the selected preview, so it has to be one that Grid shows.
+      // The sidebar marks the selected preview, so it has to be one that Grid shows.
       const selected = next.workspace.previews[next.workspace.selected]?.component;
       return shown.length === 0 || shown.includes(selected) ? next : reduce(next, { type: "show", component: shown[0] });
     }
@@ -188,7 +188,7 @@ function reduce(state: EditorState, action: Action): EditorState {
       });
       return reducer(shown, { type: "show", component: id });
     }
-    case "removeVariation": {
+    case "removeComponent": {
       const { [action.component]: _, ...components } = state.components;
       const { [action.component]: __, ...info } = state.info;
       const moved = { ...state, components };
@@ -379,7 +379,7 @@ function atLeastTwo(previews: Preview[]): Preview[] {
   return previews.length === 1 ? [...previews, ...previews] : previews;
 }
 
-/** Grid follows the selected component, or Controls would change one you can't see. An empty group stays empty. */
+/** Grid follows the selected component, or the sidebar would mark one you can't see. An empty group stays empty. */
 function showSelectedInGrid(state: EditorState): EditorState {
   const { view, previews, selected } = state.workspace;
   const component = previews[selected]?.component;

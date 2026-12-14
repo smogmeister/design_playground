@@ -1,6 +1,6 @@
 # Design Playground: implementation plan
 
-Status: steps 1 to 14 are done (step 12 was removed again). Step 15, the final review and your own test, is still open. Read the finished steps as history: where this file differs from the files below, they are right. On 2026-12-13 the styles modal became a side panel (`editor/styles-panel.tsx`), the width control was dropped, and Compare stopped needing an even number.
+Status: steps 1 to 14 are done (step 12 was removed again). Step 15, the final review and your own test, is still open. Read the finished steps as history: where this file differs from the files below, they are right. The styles modal was a side panel from 2026-12-13 to 2026-12-14. On 2026-12-13 the width control was dropped, and Compare stopped needing an even number.
 
 15 steps in four phases, written so an agent can pick up one step without having seen the others. This file says who builds what, in which order, and how to tell it is finished. The details stay in their own files:
 

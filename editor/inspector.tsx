@@ -10,7 +10,7 @@ import { SpecsTab } from "./tabs/specs";
 
 const PANEL = "inspector-panel";
 
-/** The right panel. Every tab is about the selected preview. */
+/** The right panel, which only Focus shows. Every tab is about the selected preview. */
 export function Inspector({ state, dispatch, sources }: EditorProps & { sources: Sources }) {
   const [tab, setTab] = useState("controls");
   const component = state.workspace.previews[state.workspace.selected]?.component;

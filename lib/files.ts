@@ -40,7 +40,7 @@ const WORKSPACE = "workspace.json";
 const stylePath = (id: string) => `styles/${id}.json`;
 const folderPath = (component: string) => `components/${component}`;
 const infoPath = (component: string) => `${folderPath(component)}/component.json`;
-/** Deleted variations and styles. Not in git, and the dot keeps it out of the type check. */
+/** Deleted components and styles. Not in git, and the dot keeps it out of the type check. */
 const TRASH = ".trash";
 
 // Reading
@@ -149,7 +149,7 @@ export function copyComponent(id: string, body: unknown): Answer<CopyAnswer> {
   return { status: 200, body: { id: copy, info, fingerprint: hash(content) } };
 }
 
-/** Moves a variation to the trash folder. */
+/** Moves a component to the trash folder, and its variations with it. */
 export function deleteComponent(id: string, body: unknown): Answer {
   if (!isDevelopment()) return forbidden;
   const ids = componentIds();
@@ -160,14 +160,23 @@ export function deleteComponent(id: string, body: unknown): Answer {
   const current = read(infoPath(id), componentInfoSchema);
   if (current.error) return invalid(current.error);
   if (current.fingerprint !== parsed.data.base) return changed(current);
-  if (current.data?.variationOf === undefined) return invalid("Only variations can be deleted here.");
 
-  const by = Object.entries(readSources(ids)).flatMap(([other, { uses }]) => (uses.includes(id) ? other : []));
+  const variations =
+    current.data?.variationOf === undefined
+      ? ids.filter((other) => read(infoPath(other), componentInfoSchema).data?.variationOf === id)
+      : [];
+  // The component goes last. If a folder is locked halfway, what is left still belongs together, and trying again works.
+  const deleted = [...variations, id];
+  const by = Object.entries(readSources(ids)).flatMap(([other, { uses }]) =>
+    !deleted.includes(other) && uses.some((used) => deleted.includes(used)) ? other : [],
+  );
   if (by.length > 0) return { status: 409, body: { error: "in-use", by } };
 
   mkdirSync(path(TRASH), { recursive: true });
-  const trashed = toId(id, list(TRASH).map((entry) => entry.name), "component");
-  retry(() => renameSync(path(folderPath(id)), path(`${TRASH}/${trashed}`)));
+  for (const folder of deleted) {
+    const trashed = toId(folder, list(TRASH).map((entry) => entry.name), "component");
+    retry(() => renameSync(path(folderPath(folder)), path(`${TRASH}/${trashed}`)));
+  }
   return { status: 200, body: { fingerprint: null } };
 }
 

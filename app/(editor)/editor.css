@@ -48,6 +48,14 @@
   .astryx-dialog:not([open]) {
     pointer-events: none;
   }
+
+  /* Astryx drops a dropdown's hover while it has the focus, and it keeps the focus after you pick an option with
+     the mouse, without a ring. This is Astryx's own hover shadow. A keyboard focus ring still wins. */
+  @media (hover: hover) {
+    .astryx-selector:hover:not([data-disabled], [data-readonly], :has(:focus-visible, [aria-expanded="true"])) {
+      box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--color-border-control) 30%, transparent);
+    }
+  }
 }
 
 /* The editor sets this while the mode changes, so borders and text don't fade while the rest jumps.

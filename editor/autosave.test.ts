@@ -35,7 +35,7 @@ function setUp() {
   const broken = new Map<string, string>();
   const log: string[] = [];
   /** Set to something other than "up" to see what happens when saving fails. */
-  const server = { status: "up" as "up" | "down" | "slow" | "failing", answer: () => {} };
+  const server = { status: "up" as "up" | "down" | "slow" | "failing" | "unknown", answer: () => {} };
 
   const read = (): StoredFiles => {
     const file = (name: string) => ({
@@ -56,6 +56,7 @@ function setUp() {
   const send = async (name: string, method: string, body: string): Promise<SaveAnswer | CopyAnswer> => {
     log.push(`${method} ${name}`);
     if (server.status === "down") throw new TypeError("Failed to fetch");
+    if (server.status === "unknown") return { error: "unknown" };
     if (server.status === "failing") return { error: "failed", message: "read-only" };
     if (server.status === "slow") await new Promise<void>((resolve) => (server.answer = resolve));
     const { base, data, name: copyName } = JSON.parse(body);
@@ -67,7 +68,11 @@ function setUp() {
     const current = disk.get(name) ?? null;
     if (broken.has(name)) return { error: "invalid", message: broken.get(name)! };
     if (current !== base) return { error: "changed", fingerprint: current, data: current && JSON.parse(current) };
-    if (method === "DELETE") return disk.delete(name), { fingerprint: null };
+    if (method === "DELETE") {
+      disk.delete(name);
+      if (name === "components/button") disk.delete("components/button-copy");
+      return { fingerprint: null };
+    }
     disk.set(name, JSON.stringify(data));
     return { fingerprint: JSON.stringify(data) };
   };
@@ -318,6 +323,22 @@ test("a variation is copied and removed at once, and only the workspace is saved
   assert.deepEqual(Object.keys(app.state.info), ["button"]);
   assert.equal(app.state.workspace.previews[0].component, "button");
   assert.deepEqual(app.kinds(), []);
+});
+
+test("removing a component removes its variations, unless the server had already lost the component", async () => {
+  for (const [isGone, left] of [[false, []], [true, ["button-copy"]]] as const) {
+    const app = setUp();
+    await app.saver.copy("button", "Quiet");
+    await wait(300);
+    app.log.length = 0;
+    if (isGone) app.server.status = "unknown";
+    assert.equal(await app.saver.remove("button"), undefined);
+    app.server.status = "up";
+    await wait(300);
+    assert.deepEqual(Object.keys(app.state.info), left);
+    assert.deepEqual(app.log.filter((line) => line.includes("components")), ["DELETE components/button"]);
+    assert.deepEqual(app.kinds(), []);
+  }
 });
 
 test("a copy or removal that fails says why and changes nothing", async () => {

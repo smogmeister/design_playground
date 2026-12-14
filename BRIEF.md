@@ -8,7 +8,7 @@ A local web app for trying out UI components in different layouts, settings and 
 
 - **No copying.** The copy-into-project step, the CSS file for copying, and any export are gone.
 - **One light/dark/system switch** covers the editor and every preview together.
-- **Style settings** are a side panel opened from the top bar, not a settings page. It was a modal first, which hid the previews. Changed on 2026-12-13.
+- **Style settings** are a modal opened from the top bar, not a settings page. It was a side panel for a day, so the previews stayed in view. Changed back on 2026-12-14.
 - **No preview sizes to choose.** A preview always fills the space between the panels. Decided on 2026-12-13.
 - **A style only changes components.** The background behind them is always the editor's own colour. In Focus the component sits straight on it, so the toolbar and side panels look like they float. Decided on 2026-12-13.
 - **Automatic saving.** Everything configured in the editor is saved as you change it. There are no unsaved changes and no save button.
@@ -32,15 +32,15 @@ A local web app for trying out UI components in different layouts, settings and 
 | 4 | What are your components built on? | Plain Tailwind |
 | 5 | What kind of controls? | A curated list per component |
 | 6 | How are docs edited? | Through Claude Code |
-| 7 | What do controls change in Compare? | The selected preview only |
+| 7 | What do controls change in Compare? | ~~The selected preview only~~ Compare has no controls, only a variant menu on each preview |
 | 8 | Which components come first? | Button and card |
 
 From your first message: Next.js, Tailwind, Astryx for the app's own interface, warm neutral and minimal, light and dark for both the app and the components.
 
 Added after the questions:
 
-- The whole editor, including the styles panel, is built on Astryx.
-- Your components have global styles (colours and typography), edited in a side panel from the top bar and applied to every component.
+- The whole editor, including the styles modal, is built on Astryx.
+- Your components have global styles (colours and typography), edited in a modal from the top bar and applied to every component.
 - You can save several styles and switch between them.
 
 ## What I assumed
@@ -65,9 +65,9 @@ New with global styles:
 
 ## The app
 
-**Top: toolbar.** View, zoom, one icon button that steps through light, dark and system, and active style. The style dropdown also holds "Edit styles…", which opens the styles panel. The preview fills the space between the toolbar and both side panels. "Hide UI" hides all three and leaves a "Show UI" button, and in Focus the preview then fills the whole window.
+**Top: toolbar.** View, zoom, one icon button that steps through light, dark and system, and active style. The style dropdown also holds "Edit styles…", which opens the styles modal. The preview fills the space between the toolbar and the side panels. "Hide UI" hides all of them and leaves a "Show UI" button, and in Focus the preview then fills the whole window.
 
-**Left: sidebar.** Search, and components sorted into groups. A line connects a component to its variations. The menu of each row renames it or makes a variation; only variations can be deleted, and they go to a `.trash` folder. Atoms, Molecules and Organisms are the groups, and page sections such as a hero count as organisms.
+**Left: sidebar.** Search, and components sorted into groups. A line connects a component to its variations. The menu of each row renames it, makes a variation or deletes it. Deleting a component also deletes its variations, and everything goes to a `.trash` folder. Atoms, Molecules and Organisms are the groups, and page sections such as a hero count as organisms.
 
 | View | Shows |
 |---|---|
@@ -75,9 +75,9 @@ New with global styles:
 | Compare | Two previews or more, side by side or below each other, whichever gives them the width they need. Starts as a copy of the current one, and any preview can switch component |
 | Grid | A component ("Original") and its variations, with one variant menu for all of them, or every component in a group. Click to open in Focus |
 
-In Compare, the active style, mode and zoom apply to all previews. Each preview has its own variant and settings, and Controls edits the selected one.
+In Compare, the active style, mode and zoom apply to all previews. Each preview has its own variant and settings. A menu on each preview picks its variant. For its settings and state, select it and open Focus.
 
-**Right: three tabs.**
+**Right: three tabs, only in Focus.** Compare and Grid are for looking at components next to each other, so they use that room for the previews. Decided on 2026-12-14.
 
 - **Controls:** variant, then settings (layout, appearance, content), then state (default, disabled, loading and so on).
 - **Docs:** what it's for, when to use it and when not to, design decisions, accessibility, what it needs.
@@ -85,7 +85,7 @@ In Compare, the active style, mode and zoom apply to all previews. Each preview 
 
 **Saving.** Everything set in the editor saves as you change it, including the toolbar, settings and names. Nothing waits for a save button, and nothing is lost on reload. What's currently open, with its settings, is kept in one `workspace.json` file that Claude Code can read. It stays out of git because it changes constantly.
 
-**Styles panel.** Opened from the style dropdown in the top bar, in place of the right panel, so you see the previews change. Create, duplicate, rename, edit, use and delete styles, and rename their colours. Deleted styles go to the `.trash` folder. Changes apply as you edit and save automatically.
+**Styles modal.** Opened from the style dropdown in the top bar, over the dimmed and blurred editor. Create, duplicate, rename, edit, use and delete styles, and rename their colours. Deleted styles go to the `.trash` folder. Changes apply as you edit and save automatically.
 
 ## Styles
 
@@ -127,18 +127,18 @@ You add a hero section through Claude Code without touching the app's own code, 
 1. **Two separate stylesheets.** Astryx's Tailwind bridge and your components both want class names like `text-primary`. The app and the previews are therefore separate Next.js route groups, each with its own root layout and CSS. Previews load in iframes with only Tailwind and your styles, and nothing from Astryx is shared.
 2. **Astryx stays out of components.** `astryx init` writes a guide telling Claude Code to build with Astryx. `CLAUDE.md` must limit that to the app's own interface.
 3. **New components appear automatically.** A small script builds the component list from the folders. It runs before the dev server starts and as part of the check.
-4. **Saving is locked down.** The app can only write `component.json` for a component already in the list, files in the `styles` folder, and `workspace.json`. It can also copy a component into a variation, and move a variation or a style to `.trash`. Style names are limited to safe file names, and colours and fonts are validated before they reach any CSS. Saving returns an error outside development.
+4. **Saving is locked down.** The app can only write `component.json` for a component already in the list, files in the `styles` folder, and `workspace.json`. It can also copy a component into a variation, and move a component or a style to `.trash`. Style names are limited to safe file names, and colours and fonts are validated before they reach any CSS. Saving returns an error outside development.
 5. **Automatic saving must not reset previews.** Names, styles and `workspace.json` are read from disk on the server, not imported, so a save doesn't trigger a hot reload.
 6. **One check command.** It fails if a component is missing docs or settings, is a variation of something that does not exist, imports `@astryxdesign/*`, uses a larger component, or hard-codes a colour or font. Hard-coded values would ignore style changes. It also checks text-to-background contrast for each colour pair a component uses, in light and dark, against WCAG AA.
 7. **Styles are CSS variables.** Tailwind classes point to variables, and each preview sets their values. Switching therefore needs no rebuild and no change to component code.
-8. **A style in use can't be deleted.** The active style can't be deleted. In the same way, a variation that another component uses can't be deleted, and the app names that component.
+8. **A style in use can't be deleted.** The active style can't be deleted. In the same way, a component or variation that another component uses can't be deleted, and the app names that component.
 9. **Versions.** Next.js 16, React 19, Tailwind 4. Astryx is in beta, so it is pinned to exactly 0.7.23.
 
 ## Build order
 
 1. `git init`, Next.js, Tailwind and Astryx, with the two route groups
 2. Button, with Focus view, controls and light/dark
-3. Global styles: the two starters, the toolbar switcher and the styles panel
+3. Global styles: the two starters, the toolbar switcher and the styles modal
 4. Variations
 5. Card, then Compare (two or more) and Grid
 6. Docs and Specs tabs, `CLAUDE.md` and the check command

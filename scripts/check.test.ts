@@ -246,6 +246,18 @@ rule("a style with too little contrast, in one mode, for every component that ne
   fixed: { "styles/plain.json": style("Plain", { foreground: { light: "#767676", dark: "#ffffff" } }) },
 });
 
+rule("too little contrast between a component's own colours", {
+  broken: {
+    "components/badge/index.tsx": code("font-[Arial] text-[#777777] bg-[#ffffff]"),
+    "components/badge/settings.ts": settings({ ownColors: [["#777777", "#ffffff"]] }),
+  },
+  message: /^components\/badge\/settings\.ts: #777777 text on #ffffff is 4\.47:1, but needs 4\.5:1\./,
+  fixed: {
+    "components/badge/index.tsx": code("font-[Arial] text-[#767676] bg-[#ffffff]"),
+    "components/badge/settings.ts": settings({ ownColors: [["#767676", "#ffffff"]] }),
+  },
+});
+
 // The command
 
 test("the command passes without components, and fails with every problem it found", () => {

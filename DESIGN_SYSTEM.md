@@ -63,7 +63,7 @@ These are the colours the brief lists for a style, and no others.
 
 ### Rules
 
-- Use tokens only. A hard-coded colour fails the check command and ignores style changes.
+- Use tokens only. A hard-coded colour fails the check command and ignores style changes. The one exception is a component that is meant to keep its own look, with `ownColors` in its settings.
 - **Cards are one tone away from the page:** darker in light mode, lighter in dark mode. They have no border and no shadow.
 - **Control edges use one recipe:** fields and outline buttons get a 1px edge in `muted` at 75%, e.g. `border-muted/75`. It is softer than text, but still easy to see.
 - Use `border` for dividers only, never as the edge of something interactive. It is too faint on purpose.
@@ -118,7 +118,7 @@ If you change a colour, recalculate every row that uses it, in both modes.
 | Size scale | 1.25 |
 | Heading weight | 500 |
 
-Hanken Grotesk is even and quiet, with slightly soft shapes that suit the warm grays. Suggested built-in font list: Hanken Grotesk, Source Serif 4 and the system font. All fall back to `system-ui, sans-serif`, or `serif` for Source Serif 4.
+Hanken Grotesk is even and quiet, with slightly soft shapes that suit the warm grays. Built-in font list: Hanken Grotesk, Source Serif 4, Plus Jakarta Sans, Zodiak (bold only) and the system font. All fall back to `system-ui, sans-serif`, or `serif` for Source Serif 4 and Zodiak.
 
 ### Sizes
 
@@ -375,7 +375,7 @@ Heights are minimums, so the button grows if its text wraps or is enlarged.
   }
   ```
 
-- **Switching mode or style must be instant.** Otherwise everything with a hover transition fades to its new colours while the rest jumps, and previews lag behind edits in the styles panel. The preview page turns transitions off while it applies new variables. ARCHITECTURE.md doesn't cover this yet.
+- **Switching mode or style must be instant.** Otherwise everything with a hover transition fades to its new colours while the rest jumps, and previews lag behind edits in the styles modal. The preview page turns transitions off while it applies new variables. ARCHITECTURE.md doesn't cover this yet.
 
   ```css
   [data-applying], [data-applying] *, [data-applying] ::before, [data-applying] ::after {

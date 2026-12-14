@@ -236,10 +236,23 @@ test("a deleted variation goes to the trash, next to an earlier one with the sam
   assert.equal(fs.readFileSync(".trash/button-quiet/index.tsx", "utf8"), "code");
 });
 
-test("an original, a variation in use and one that changed are not deleted", () => {
-  const base = fingerprintOf(saveComponent("button", { base: null, data: { name: "Button" } }));
-  assert.equal(deleteComponent("button", { base }).status, 400);
+test("a deleted component takes its variations along, and leaves the others alone", () => {
+  writeComponent("button", { "index.tsx": "code" });
+  // A variation may import the component it goes away with.
+  writeComponent(copied(copyComponent("button", { name: "Quiet" })).id, { "index.tsx": `import Button from "../button";` });
+  copied(copyComponent("button", { name: "Loud" }));
+  writeComponent("card", { "index.tsx": `import Button from "../button-loud";` });
+  assert.deepEqual(deleteComponent("button", { base: null }), { status: 409, body: { error: "in-use", by: ["card"] } });
+  assert.equal(fs.readdirSync("components").length, 4, "nothing is deleted when one of them is in use");
 
+  writeComponent("card", { "index.tsx": "" });
+  assert.deepEqual(deleteComponent("button", { base: null }), { status: 200, body: { fingerprint: null } });
+  assert.deepEqual(fs.readdirSync("components"), ["card"]);
+  assert.deepEqual(fs.readdirSync(".trash").sort(), ["button", "button-loud", "button-quiet"]);
+});
+
+test("a variation in use and one that changed are not deleted", () => {
+  const base = fingerprintOf(saveComponent("button", { base: null, data: { name: "Button" } }));
   const quiet = copied(copyComponent("button", { name: "Quiet" }));
   assert.equal(deleteComponent(quiet.id, { base }).status, 409);
   writeComponent("card", { "index.tsx": `import Button from "../button-quiet";` });

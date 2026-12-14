@@ -26,9 +26,15 @@ const branch =
 const branchGoesOn =
   "after:pointer-events-none after:absolute after:start-1 after:top-1/2 after:-mt-2 after:bottom-0 after:border-s after:border-border-strong/50";
 
+/**
+ * Makes a name only as wide as its text, so the fold button can sit right behind it. `after` covers the whole
+ * row, so a click anywhere else still shows the component. The row's own buttons are `relative` to stay above it.
+ */
+const besideFold = "flex-initial after:absolute after:inset-0 [&+span]:grow";
+
 /** Hidden until you need it: on hover, with the keyboard, while the menu is open, and always on a touch screen. */
-const rowButtons =
-  "opacity-0 transition-opacity in-[.astryx-side-nav-item:hover]:opacity-100 has-focus-visible:opacity-100 has-[[aria-haspopup][aria-expanded=true]]:opacity-100 pointer-coarse:opacity-100";
+const rowMenu =
+  "relative ms-auto opacity-0 transition-opacity in-[.astryx-side-nav-item:hover]:opacity-100 has-focus-visible:opacity-100 has-[[aria-haspopup][aria-expanded=true]]:opacity-100 pointer-coarse:opacity-100";
 
 type Open = { dialog: "rename" | "copy" | "delete"; component: string };
 
@@ -37,6 +43,7 @@ export function Sidebar({ state, dispatch, saves }: EditorProps & { saves: Saves
   const [open, setOpen] = useState<Open | null>(null);
   const [folded, setFolded] = useState<string[]>([]);
   const rows = useRef(new Map<string, HTMLElement | null>());
+  const searchField = useRef<HTMLInputElement>(null);
   const { view, previews, selected } = state.workspace;
   const query = search.trim().toLowerCase();
 
@@ -62,48 +69,45 @@ export function Sidebar({ state, dispatch, saves }: EditorProps & { saves: Saves
     onClick: () => show(id),
   });
   const buttons = (id: string, isVariation: boolean, canFold = false) => (
-    <HStack className={rowButtons}>
+    <>
       {canFold && (
         <IconButton
+          className="relative -ms-2"
           label={folded.includes(id) ? `Show variations of ${name(id)}` : `Hide variations of ${name(id)}`}
           variant="ghost"
           aria-expanded={!folded.includes(id)}
           icon={
             <Icon
               icon="chevronDown"
-              className={`transition-[rotate] motion-reduce:transition-none ${folded.includes(id) ? "" : "rotate-180"}`}
+              className={`transition-[rotate] motion-reduce:transition-none ${folded.includes(id) ? "-rotate-90" : ""}`}
             />
           }
           onClick={() => setFolded(folded.includes(id) ? folded.filter((other) => other !== id) : [...folded, id])}
         />
       )}
-      <MoreMenu
-        label={`Options for ${name(id)}`}
-        alignment="end"
-        items={[
-          { label: "Rename", onClick: () => setOpen({ dialog: "rename", component: id }) },
-          { label: isVariation ? "Duplicate" : "New variation", onClick: () => setOpen({ dialog: "copy", component: id }) },
-          ...(isVariation
-            ? [
-                { type: "divider" as const },
-                {
-                  label: "Delete",
-                  variant: "destructive" as const,
-                  onClick: () => setOpen({ dialog: "delete", component: id }),
-                },
-              ]
-            : []),
-        ]}
-      />
-    </HStack>
+      <HStack className={rowMenu}>
+        <MoreMenu
+          label={`Options for ${name(id)}`}
+          alignment="end"
+          items={[
+            { label: "Rename", onClick: () => setOpen({ dialog: "rename", component: id }) },
+            { label: isVariation ? "Duplicate" : "New variation", onClick: () => setOpen({ dialog: "copy", component: id }) },
+            { type: "divider" },
+            { label: "Delete", variant: "destructive", onClick: () => setOpen({ dialog: "delete", component: id }) },
+          ]}
+        />
+      </HStack>
+    </>
   );
 
   return (
     <>
       <SideNav
         aria-label="Components"
+        className="[&_.astryx-side-nav-item]:relative"
         topContent={
           <TextInput
+            ref={searchField}
             label="Search components"
             isLabelHidden
             type="search"
@@ -120,28 +124,32 @@ export function Sidebar({ state, dispatch, saves }: EditorProps & { saves: Saves
           if (items.length === 0) return null;
           return (
             <SideNavSection key={group} title={groups[group]}>
-              {items.map(({ id, variations }) => (
-                <SideNavItem
-                  key={id}
-                  ref={(row: HTMLElement | null) => void rows.current.set(id, row)}
-                  {...item(id)}
-                  // Astryx's own fold button can't be hidden until hover, and has other corners than our buttons.
-                  collapsible={false}
-                  // A search always shows what it found, so there is nothing to fold then.
-                  actions={buttons(id, false, variations.length > 0 && query === "")}
-                >
-                  {variations.length > 0 &&
-                    (query !== "" || !folded.includes(id)) &&
-                    variations.map((variation, index) => (
-                      <SideNavItem
-                        key={variation}
-                        {...item(variation)}
-                        className={index < variations.length - 1 ? `${branch} ${branchGoesOn}` : branch}
-                        actions={buttons(variation, true)}
-                      />
-                    ))}
-                </SideNavItem>
-              ))}
+              {items.map(({ id, variations }) => {
+                // A search always shows what it found, so there is nothing to fold then.
+                const canFold = variations.length > 0 && query === "";
+                return (
+                  <SideNavItem
+                    key={id}
+                    ref={(row: HTMLElement | null) => void rows.current.set(id, row)}
+                    {...item(id)}
+                    className={canFold ? besideFold : undefined}
+                    // Astryx's own fold button points up and down, and has other corners than our buttons.
+                    collapsible={false}
+                    actions={buttons(id, false, canFold)}
+                  >
+                    {variations.length > 0 &&
+                      (query !== "" || !folded.includes(id)) &&
+                      variations.map((variation, index) => (
+                        <SideNavItem
+                          key={variation}
+                          {...item(variation)}
+                          className={index < variations.length - 1 ? `${branch} ${branchGoesOn}` : branch}
+                          actions={buttons(variation, true)}
+                        />
+                      ))}
+                  </SideNavItem>
+                );
+              })}
             </SideNavSection>
           );
         })}
@@ -193,13 +201,15 @@ export function Sidebar({ state, dispatch, saves }: EditorProps & { saves: Saves
                 <DeleteDialog
                   isOpen={isOpen}
                   name={name(open.component)}
+                  isVariation={parentOf(state, open.component) !== undefined}
+                  variations={sorted.filter((id) => parentOf(state, id) === open.component).length}
                   onDelete={async () => {
                     const parent = parentOf(state, open.component);
                     const problem = await saves.remove(open.component);
                     if (problem !== undefined) return problem;
-                    // The menu button that opened this is gone, so the focus moves to the component it belonged to.
+                    // The menu button that opened this is gone, so the focus moves to the component it belonged to, or to the search.
                     flushSync(() => setOpen(null));
-                    if (parent !== undefined) rows.current.get(parent)?.focus();
+                    (parent === undefined ? searchField.current : rows.current.get(parent))?.focus();
                   }}
                   onClose={() => setOpen(null)}
                 />
@@ -216,12 +226,16 @@ export function Sidebar({ state, dispatch, saves }: EditorProps & { saves: Saves
 type DeleteDialogProps = {
   isOpen: boolean;
   name: string;
+  isVariation: boolean;
+  /** How many variations go with it. */
+  variations: number;
   onDelete: () => Promise<string | undefined>;
   onClose: () => void;
 };
 
-function DeleteDialog({ isOpen, name: currentName, onDelete, onClose }: DeleteDialogProps) {
-  const [name] = useState(currentName); // the deleted component loses its name before this has closed
+function DeleteDialog({ isOpen, onDelete, onClose, ...current }: DeleteDialogProps) {
+  // The deleted component loses its name and variations before this has closed.
+  const [{ name, isVariation, variations }] = useState(current);
   const [problem, setProblem] = useState<string>();
   const [isBusy, setIsBusy] = useState(false);
   const remove = async () => {
@@ -235,9 +249,12 @@ function DeleteDialog({ isOpen, name: currentName, onDelete, onClose }: DeleteDi
       onOpenChange={onClose}
       title={problem === undefined ? `Delete ${name}?` : `${name} was not deleted`}
       description={
-        problem ?? "Its folder moves to .trash in the project. To get it back, move the folder to components again."
+        problem ??
+        (variations === 0
+          ? "Its folder moves to .trash in the project. To get it back, move the folder to components again."
+          : `This also deletes its ${variations === 1 ? "variation" : `${variations} variations`}. The folders move to .trash in the project. To get them back, move the folders to components again.`)
       }
-      actionLabel={problem === undefined ? "Delete variation" : "Try again"}
+      actionLabel={problem === undefined ? (isVariation ? "Delete variation" : "Delete component") : "Try again"}
       isActionLoading={isBusy}
       onAction={() => void remove()}
     />

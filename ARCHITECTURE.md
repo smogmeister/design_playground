@@ -73,6 +73,7 @@ export default {
 } satisfies ComponentSettings;
 ```
 
+- `ownColors` is optional, for a component that keeps its own colours and fonts in every style, such as Smog card. It lists each text colour with what is behind it, as hex. The check then allows hard-coded colours and fonts in that component, and tests the contrast of this list. Its fonts are loaded in `(preview)/fonts.ts`.
 - Control types are `select`, `toggle`, `number` and `text`.
 - Its name is in `component.json`: `{ "name": "Card" }`. A variation also has `"variationOf": "card"`.
 - The component receives `variant`, `state` and its settings as props.
@@ -155,9 +156,10 @@ Both sides ignore messages from any other origin or window.
 | Size, zoom | There is no width to choose: a preview always fills its space, and the iframe's own width sets the breakpoints. Zoom scales it with CSS. Zooming out makes the page larger by the same amount, so it still fills its space and shows more. Zooming in scrolls |
 | Light/dark/system | One value drives Astryx's `<Theme mode>`, every preview's variables and its `color-scheme`. Previews only ever get light or dark: for `system`, the store uses `systemMode`, which follows the computer and is never saved |
 | Focus | The selected preview, straight on the canvas between the side panels, without an edge or background of its own, so the panels look like they float. With the UI hidden it fills the window |
-| Compare | Two previews or more. Opening it with one copies that one, and any can be removed while more than two are left. Two sit side by side when both fit, else below each other. With an organism among them, each gets the full width |
-| Grid | One `<iframe loading="lazy">` for the component, titled "Original", and one per variation, or one per component in a group. The variant menu above them changes the draft of every tile, the same as Controls does for one. It picks the number of columns that leaves the most room around the tiles, so wide ones go below each other and tall ones next to each other. If they don't all fit, each row takes what it has room for and the grid scrolls. The selected component is always one of the tiles, so Controls never change something you can't see |
-| Styles panel | Takes the place of the right panel while it is open, so the previews stay in view. Colours and Typography tabs. The active style is marked, and another one has a "Use this style" button. A name that is already used gets a warning. Five dots beside each name, also in the toolbar, show its colours in the current mode. Rename, duplicate and delete sit in each style's menu |
+| Compare | Two previews or more. Opening it with one copies that one, and any can be removed while more than two are left. Two sit side by side when both fit, else below each other. With an organism among them, each gets the full width. Each has a menu for its component and its variant |
+| Right panel | Only in Focus. In Compare and Grid it is hidden but stays mounted, so the open tab is kept, and the previews get its room |
+| Grid | One `<iframe loading="lazy">` for the component, titled "Original", and one per variation, or one per component in a group. The variant menu above them changes the draft of every tile, the same as Controls does for one in Focus. It picks the number of columns that leaves the most room around the tiles, so wide ones go below each other and tall ones next to each other. If they don't all fit, each row takes what it has room for and the grid scrolls. The selected component is always one of the tiles, so the sidebar never marks one you can't see |
+| Styles modal | Opens over the editor, which is dimmed and blurred behind it. Save messages show in it too. Colours and Typography tabs. The active style is marked, and another one has a "Use this style" button. A name that is already used gets a warning. Five dots beside each name, also in the toolbar, show its colours in the current mode. Rename, duplicate and delete sit in each style's menu |
 | Docs, Specs | `docs.md`, `settings.ts` and `index.tsx`, read from disk and shown with Astryx's Markdown, table and code block |
 | Colour fields | The browser's colour input beside an Astryx text field. Astryx has no colour picker |
 | Editor state | One React reducer, no state library |
@@ -206,7 +208,7 @@ Both sides ignore messages from any other origin or window.
 
 - **New variation** copies the folder on the server, without tests, and writes its `component.json`. The copy is put together in `.trash/` and then moved into place, so the app never loads half a component. The draft you see is copied too.
 - **One level deep.** A copy of a variation belongs to the same original.
-- **Delete** moves the folder to `.trash/`, which is not in git. The server refuses for an original, and for a variation that another component imports. To restore one, move its folder back.
+- **Delete** moves the folder to `.trash/`, which is not in git. Deleting an original takes all its variations along. The server refuses when another component imports one of the folders. To restore one, move its folder back.
 - These two can't wait for autosave, so they are sent at once and the editor changes after the answer.
 
 ### Autosave
@@ -244,8 +246,8 @@ Next.js lets any origin call a route, and by default listens on your whole netwo
 | Docs or settings are missing or invalid | Files and schema |
 | A variation belongs to nothing, or to another variation | `component.json` |
 | A component imports `@astryxdesign/*`, something from the editor, or a larger component | Imports and groups. Same size is allowed |
-| A colour or font is hard-coded | Hex, colour functions, arbitrary colour and font classes, default palette names |
-| Text contrast is below WCAG AA, 4.5:1 | Every pair in `settings.ts`, for every style, in both modes. Experimental styles are not exempt |
+| A colour or font is hard-coded, unless the component has `ownColors` | Hex, colour functions, arbitrary colour and font classes, default palette names |
+| Text contrast is below WCAG AA, 4.5:1 | Every pair in `settings.ts`, for every style, in both modes. Experimental styles are not exempt. Also every pair in `ownColors` |
 | A text or background colour is in none of the component's `pairs` | Class names, ignoring opacity such as `/90` |
 
 Pairs are declared, not detected, because a text and its background often sit on different elements. The check cannot spot two declared colours paired wrongly, and hover contrast is checked by hand.
