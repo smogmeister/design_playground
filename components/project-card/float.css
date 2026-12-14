@@ -1,0 +1,6 @@
+/* `transform` is free for this: Tailwind moves, scales and turns things with their own properties. */
+@keyframes project-card-float {
+  to {
+    transform: translateY(calc(var(--float) * -1));
+  }
+}

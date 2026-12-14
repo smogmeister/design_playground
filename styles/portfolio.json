@@ -1,0 +1,23 @@
+{
+  "name": "Portfolio",
+  "colors": {
+    "background": { "light": "#FCFCF9", "dark": "#0D0C0B" },
+    "surface": { "light": "#FFFFFF", "dark": "#141210" },
+    "foreground": { "light": "#0C0A09", "dark": "#EBE4DA" },
+    "muted": { "light": "#6A6158", "dark": "#8A8177" },
+    "primary": { "light": "#0C0A09", "dark": "#EBE4DA" },
+    "on-primary": { "light": "#FCFCF9", "dark": "#0D0C0B" },
+    "accent": { "light": "#A85A32", "dark": "#E69160" },
+    "on-accent": { "light": "#FCFCF9", "dark": "#0D0C0B" },
+    "border": { "light": "#E8E3DD", "dark": "#2C2824" },
+    "error": { "light": "#9E4B4B", "dark": "#CC6666" },
+    "on-error": { "light": "#FCFCF9", "dark": "#0D0C0B" }
+  },
+  "type": {
+    "headingFont": "zodiak",
+    "bodyFont": "plus-jakarta-sans",
+    "baseSize": 1,
+    "scale": 1.225,
+    "headingWeight": 700
+  }
+}
