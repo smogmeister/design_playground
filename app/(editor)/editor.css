@@ -56,6 +56,16 @@
       box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--color-border-control) 30%, transparent);
     }
   }
+
+  /* Astryx's accordion only shows a press. The hover fades, and a press still shows at once. */
+  @media (hover: hover) {
+    .astryx-collapsible-trigger:not(:active) {
+      transition: background-color var(--duration-fast) var(--ease-standard);
+    }
+    .astryx-collapsible-trigger:hover:not(:active) {
+      background-color: var(--color-overlay-hover);
+    }
+  }
 }
 
 /* The editor sets this while the mode changes, so borders and text don't fade while the rest jumps.

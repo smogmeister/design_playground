@@ -160,7 +160,7 @@ Both sides ignore messages from any other origin or window.
 | Right panel | Only in Focus. In Compare and Grid it is hidden but stays mounted, so the open tab is kept, and the previews get its room |
 | Grid | One `<iframe loading="lazy">` for the component, titled "Original", and one per variation, or one per component in a group. The variant menu above them changes the draft of every tile, the same as Controls does for one in Focus. It picks the number of columns that leaves the most room around the tiles, so wide ones go below each other and tall ones next to each other. If they don't all fit, each row takes what it has room for and the grid scrolls. The selected component is always one of the tiles, so the sidebar never marks one you can't see |
 | Styles modal | Opens over the editor, which is dimmed and blurred behind it. Save messages show in it too. Colours and Typography tabs. The active style is marked, and another one has a "Use this style" button. A name that is already used gets a warning. Five dots beside each name, also in the toolbar, show its colours in the current mode. Rename, duplicate and delete sit in each style's menu |
-| Docs, Specs | `docs.md`, `settings.ts` and `index.tsx`, read from disk and shown with Astryx's Markdown, table and code block |
+| Docs, Specs | `docs.md`, `settings.ts` and the component's code files, read from disk and shown with Astryx's Markdown, table and code block. In Specs, Settings starts open and Code closed. Both stay as you left them until a reload. "Used by" lists the components that import this one |
 | Colour fields | The browser's colour input beside an Astryx text field. Astryx has no colour picker |
 | Editor state | One React reducer, no state library |
 

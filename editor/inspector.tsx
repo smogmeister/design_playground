@@ -1,6 +1,7 @@
 import { Layout, LayoutContent, LayoutHeader } from "@astryxdesign/core/Layout";
+import { useAnimatedLayout } from "@astryxdesign/core/hooks";
 import { Tab, TabList } from "@astryxdesign/core/TabList";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { Sources } from "../lib/component-source";
 import { own } from "../lib/schema";
 import type { EditorProps } from "./editor";
@@ -13,6 +14,10 @@ const PANEL = "inspector-panel";
 /** The right panel, which only Focus shows. Every tab is about the selected preview. */
 export function Inspector({ state, dispatch, sources }: EditorProps & { sources: Sources }) {
   const [tab, setTab] = useState("controls");
+  // Kept here, so the sections of Specs stay as you left them when you switch tabs.
+  const [openSpecs, setOpenSpecs] = useState(["settings"]);
+  const panel = useRef<HTMLDivElement>(null);
+  const animatedLayout = useAnimatedLayout({ containerRef: panel });
   const component = state.workspace.previews[state.workspace.selected]?.component;
   const about = { state, component, source: component === undefined ? undefined : own(sources, component) };
 
@@ -29,10 +34,28 @@ export function Inspector({ state, dispatch, sources }: EditorProps & { sources:
       }
       content={
         // The key makes each tab start at the top.
-        <LayoutContent key={tab} padding={0} id={PANEL} role="tabpanel" aria-labelledby={`tab-${tab}`} tabIndex={0}>
+        <LayoutContent
+          key={tab}
+          ref={panel}
+          padding={0}
+          // useAnimatedLayout reads its duration here. Astryx's 300 ms feels slow for something you open this often.
+          className="[--duration-medium:var(--duration-medium-min)]"
+          id={PANEL}
+          role="tabpanel"
+          aria-labelledby={`tab-${tab}`}
+          tabIndex={0}
+        >
           {tab === "controls" && <ControlsTab state={state} dispatch={dispatch} />}
           {tab === "docs" && <DocsTab {...about} />}
-          {tab === "specs" && <SpecsTab {...about} />}
+          {tab === "specs" && (
+            <SpecsTab
+              {...about}
+              sources={sources}
+              open={openSpecs}
+              onOpenChange={setOpenSpecs}
+              animatedLayout={animatedLayout}
+            />
+          )}
         </LayoutContent>
       }
     />

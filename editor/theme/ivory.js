@@ -642,6 +642,19 @@ export const ivoryTheme = {
           "backdropFilter": "blur(4px)"
         }
       }
+    },
+    "collapsible-trigger": {
+      "base": {
+        "paddingInline": "var(--spacing-4)",
+        ":focus-visible": {
+          "outlineOffset": "-2px"
+        }
+      }
+    },
+    "collapsible-content": {
+      "base": {
+        "paddingInline": "var(--spacing-4)"
+      }
     }
   },
   __onDark: {

@@ -120,6 +120,16 @@ export const ivoryTheme = defineTheme({
     },
     // Alert dialogs are dialogs too, so this reaches every modal.
     dialog: { base: { "::backdrop": { backdropFilter: "blur(4px)" } } },
+    // The padding is on the title and not around it, so its hover and press reach the edges of the panel.
+    // The hover is in editor.css: a theme can't hold a media query.
+    "collapsible-trigger": {
+      base: {
+        paddingInline: "var(--spacing-4)",
+        // Inside, because the panel would cut it off.
+        ":focus-visible": { outlineOffset: "-2px" },
+      },
+    },
+    "collapsible-content": { base: { paddingInline: "var(--spacing-4)" } },
     "progress-bar-fill": { "variant:neutral": neutralBar, "variant:disabled": neutralBar },
   },
 });

@@ -17,12 +17,22 @@ test("reads docs, code and the known components it uses", () => {
     writeFileSync("components/card/index.tsx", code);
     writeFileSync("components/card/title.tsx", 'import Card from "../card";');
     writeFileSync("components/card/card.test.ts", 'import Badge from "../badge";');
+    writeFileSync("components/card/float.css", ".float {}");
+    writeFileSync("components/card/settings.ts", "export default {};");
 
     assert.deepEqual(readSources(["badge", "button", "card", "deleted"]), {
-      badge: { docs: null, code: null, uses: [] },
-      button: { docs: "# Button\n\nText", code: "export default null;", uses: [] },
-      card: { docs: null, code, uses: ["button"] },
-      deleted: { docs: null, code: null, uses: [] },
+      badge: { docs: null, code: [{ file: "index.tsx", text: null }], uses: [] },
+      button: { docs: "# Button\n\nText", code: [{ file: "index.tsx", text: "export default null;" }], uses: [] },
+      card: {
+        docs: null,
+        code: [
+          { file: "index.tsx", text: code },
+          { file: "float.css", text: ".float {}" },
+          { file: "title.tsx", text: 'import Card from "../card";' },
+        ],
+        uses: ["button"],
+      },
+      deleted: { docs: null, code: [{ file: "index.tsx", text: null }], uses: [] },
     });
   } finally {
     process.chdir(home);

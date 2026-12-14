@@ -3,8 +3,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { importedComponents } from "./imports";
 
-/** What the Docs and Specs tabs show from a component's folder. Null when a file is missing. */
-export type ComponentSource = { docs: string | null; code: string | null; uses: string[] };
+/** What the Docs and Specs tabs show from a component's folder. Text is null when a file is missing. */
+export type ComponentSource = { docs: string | null; code: CodeFile[]; uses: string[] };
+type CodeFile = { file: string; text: string | null };
 export type Sources = Record<string, ComponentSource>;
 
 /** `ids` are the known component folders, never something from a request. */
@@ -14,11 +15,14 @@ export function readSources(ids: string[]): Sources {
 
 function readSource(id: string, ids: string[]): ComponentSource {
   const folder = join(/* turbopackIgnore: true */ process.cwd(), "components", id);
-  const files = list(folder).filter((file) => /(?<!\.test)\.(tsx?|jsx?|mjs)$/.test(file));
-  const imported = new Set(files.flatMap((file) => importedComponents(`components/${id}/${file}`, read(folder, file) ?? "")));
+  const files = list(folder).filter((file) => /(?<!\.test)\.(tsx?|jsx?|mjs|css)$/.test(file));
+  const scripts = files.filter((file) => !file.endsWith(".css"));
+  const imported = new Set(scripts.flatMap((file) => importedComponents(`components/${id}/${file}`, read(folder, file) ?? "")));
+  // index.tsx always comes first, also when it is missing. Specs shows what is in settings.ts as a list.
+  const shown = ["index.tsx", ...files.filter((file) => file !== "index.tsx" && file !== "settings.ts").sort()];
   return {
     docs: read(folder, "docs.md"),
-    code: read(folder, "index.tsx"),
+    code: shown.map((file) => ({ file, text: read(folder, file) })),
     uses: ids.filter((other) => other !== id && imported.has(other)),
   };
 }

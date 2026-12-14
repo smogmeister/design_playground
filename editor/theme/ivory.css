@@ -776,6 +776,18 @@
     backdrop-filter: blur(4px);
   }
 
+  .astryx-collapsible-trigger {
+    padding-inline: var(--spacing-4);
+  }
+
+  .astryx-collapsible-trigger:focus-visible {
+    outline-offset: -2px;
+  }
+
+  .astryx-collapsible-content {
+    padding-inline: var(--spacing-4);
+  }
+
   .astryx-text[data-color="primary"] { color: var(--color-text-primary); }
 
   .astryx-heading[data-color="primary"] { color: var(--color-text-primary); }
