@@ -1,30 +1,76 @@
 import { Banner, type BannerProps } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
-import { useEntryAnimation } from "@astryxdesign/core/hooks";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Message, Saves } from "./autosave";
 
-/** Sits under the toolbar. Each message stays until its problem is gone, or until you dismiss a notice. */
+/** In milliseconds. A little longer than the close, which takes --duration-fast. */
+const LEAVE = 150;
+
+/** A message that is gone keeps its last words while it closes. */
+type Row = { title: string; message: Message; isLeaving: boolean };
+
+/**
+ * Sits under the toolbar. Each message stays until its problem is gone, or until you dismiss a notice.
+ * A message opens and closes its own height, so the panels below move with it instead of jumping.
+ */
 export function SaveMessages({ saves }: { saves: Saves }) {
   const list = useRef<HTMLDivElement>(null);
   const answer = (action: () => void) => () => {
     list.current?.focus(); // the button is about to disappear
     action();
   };
+  const current = saves.messages.map((message) => ({ title: String(toBanner(message, saves, answer).title), message }));
+  const [rows, setRows] = useState<Row[]>(() => current.map((row) => ({ ...row, isLeaving: false })));
+  // False at first, so the messages the page loads with don't open.
+  const [hasLoaded, setHasLoaded] = useState(false);
+  useEffect(() => setHasLoaded(true), []);
+
+  const shown = rows.filter((row) => !row.isLeaving).map((row) => row.title);
+  if (shown.length !== current.length || current.some(({ title }) => !shown.includes(title))) {
+    // Each row keeps its place. One that comes back stops leaving.
+    setRows([
+      ...rows.map((row) => {
+        const now = current.find(({ title }) => title === row.title);
+        return now ? { ...now, isLeaving: false } : { ...row, isLeaving: true };
+      }),
+      ...current.filter(({ title }) => !rows.some((row) => row.title === title)).map((row) => ({ ...row, isLeaving: false })),
+    ]);
+  }
+  useEffect(() => {
+    if (!rows.some((row) => row.isLeaving)) return;
+    const timer = setTimeout(() => setRows((rows) => rows.filter((row) => !row.isLeaving)), LEAVE);
+    return () => clearTimeout(timer);
+  }, [rows]);
+
   return (
-    <VStack ref={list} role="group" aria-label="Messages" tabIndex={-1} className="overflow-hidden rounded-lg outline-none not-empty:mt-2">
-      {saves.messages.map((message) => {
-        const props = toBanner(message, saves, answer);
-        return <NewBanner key={`${props.title}`} container="section" role="alert" {...props} />;
+    <VStack ref={list} role="group" aria-label="Messages" tabIndex={-1} className="outline-none">
+      {rows.map(({ title, message, isLeaving }, index) => {
+        // A message that is still here says what it says now.
+        const props = toBanner(current.find((row) => row.title === title)?.message ?? message, saves, answer);
+        return (
+          <VStack
+            key={title}
+            inert={isLeaving}
+            className={`grid motion-safe:transition-[grid-template-rows,opacity] ${
+              isLeaving
+                ? "grid-rows-[0fr] opacity-0 motion-safe:duration-(--duration-fast)"
+                : `grid-rows-[1fr] motion-safe:duration-(--duration-medium-min) ${hasLoaded ? "starting:grid-rows-[0fr] starting:opacity-0" : ""}`
+            }`}
+          >
+            <VStack className="min-h-0 overflow-hidden">
+              {/* The gap to the toolbar is a margin in here, so it opens and closes with the first message. */}
+              <VStack
+                className={`overflow-hidden ${index === 0 ? "mt-2 rounded-t-lg" : ""} ${index === rows.length - 1 ? "rounded-b-lg" : ""}`}
+              >
+                <Banner container="section" role="alert" {...props} />
+              </VStack>
+            </VStack>
+          </VStack>
+        );
       })}
     </VStack>
   );
-}
-
-/** Slides in, except when the page loads with it. */
-function NewBanner(props: BannerProps) {
-  return <Banner {...props} xstyle={useEntryAnimation("slideDown")} />;
 }
 
 type Answer = (action: () => void) => () => void;

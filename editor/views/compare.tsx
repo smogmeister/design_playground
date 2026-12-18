@@ -17,6 +17,10 @@ import { NoComponents } from "./focus";
 
 const entrance =
   "motion-safe:transition-[scale,opacity] motion-safe:duration-(--duration-fast-max) starting:scale-95 starting:opacity-0";
+/** Quicker than the entrance. The fade stays with reduced motion, only the scale goes. */
+const exit = "transition-[scale,opacity] duration-(--duration-fast) opacity-0 motion-safe:scale-95";
+/** In milliseconds. A little longer than the exit. */
+const LEAVE = 150;
 
 /** A preview's border, in pixels, on both sides. */
 const BORDER = 4;
@@ -26,29 +30,42 @@ const MIN_HEIGHT = 240;
 /** All previews side by side, or below each other when they need the width. Focus opens the selected one, with its controls. */
 export function CompareView({ state, dispatch }: EditorProps) {
   const [removing, setRemoving] = useState<number | null>(null);
+  // Fading out. The others can't be removed meanwhile, because their numbers are about to change.
+  const [leaving, setLeaving] = useState<number | null>(null);
   // What each preview needs, and for which content. While the content is the same the width only grows: a
   // component that needs less once it has more would otherwise keep switching between one and two columns.
   const [sizes, setSizes] = useState<Record<number, { content: string; width: number; height: number }>>({});
   const addButton = useRef<HTMLButtonElement>(null);
+  // A preview's own id, so removing one keeps the cards after it, and their frames, instead of handing its card to the next.
+  const ids = useRef<number[]>([]);
+  const nextId = useRef(0);
   // Only previews you add come in with motion, not the ones that are here when the view opens.
   const [firstNew, setFirstNew] = useState(Infinity);
   const { previews, selected, zoom } = state.workspace;
+  while (ids.current.length < previews.length) ids.current.push(nextId.current++);
+  ids.current.length = previews.length; // fewer, when the workspace was changed outside this window
   const choices = Object.keys(state.components)
     .map((value) => ({ value, label: fullName(state, value) }))
     .sort((a, b) => a.label.localeCompare(b.label, "en"));
   if (choices.length === 0) return <NoComponents />;
 
   const remove = (preview: number) => {
+    // At once, so the dialog has closed and given back the focus before it moves.
     flushSync(() => {
       setRemoving(null);
-      setFirstNew(Infinity);
-      dispatch({ type: "removePreview", preview });
+      setLeaving(preview);
     });
-    addButton.current?.focus(); // the button that was clicked is gone
+    addButton.current?.focus(); // the button that was clicked is going
+    setTimeout(() => {
+      setLeaving(null);
+      setFirstNew(Infinity);
+      ids.current.splice(preview, 1);
+      dispatch({ type: "removePreview", preview });
+    }, LEAVE);
   };
   // An organism is a page section, so it always gets the full width.
   const hasOrganism = previews.some(({ component }) => state.components[component]?.group === "organism");
-  const widest = Math.max(...previews.map((_, index) => (sizes[index]?.width ?? 0) * zoom + BORDER));
+  const widest = Math.max(...ids.current.map((id) => (sizes[id]?.width ?? 0) * zoom + BORDER));
 
   return (
     <VStack gap={2} className="size-full">
@@ -78,16 +95,20 @@ export function CompareView({ state, dispatch }: EditorProps) {
             // Tells previews of the same component apart.
             const variant = shown && variants.length > 1 ? label(shown.variant) : undefined;
             const name = `Preview ${index + 1}`;
+            const id = ids.current[index];
             return (
               <Card
-                key={index}
+                key={id}
                 role="group"
                 aria-label={variant ? `${name}, ${variant}` : name}
                 aria-current={isSelected || undefined}
                 variant="transparent"
                 padding={0}
                 // Not overflow-hidden: the row would then ignore how tall the preview is.
-                className={`overflow-clip border-2 ${isSelected ? "border-accent" : "border-border"} ${index >= firstNew ? entrance : ""}`}
+                inert={index === leaving}
+                className={`overflow-clip border-2 ${isSelected ? "border-accent" : "border-border"} ${
+                  index === leaving ? exit : index >= firstNew ? entrance : ""
+                }`}
                 onPointerDown={select}
                 onFocus={select}
               >
@@ -127,12 +148,16 @@ export function CompareView({ state, dispatch }: EditorProps) {
                           variant="ghost"
                           icon={<Icon icon="close" />}
                           // A preview also keeps drafts of components it showed earlier.
-                          onClick={() => (Object.keys(preview.drafts).length > 0 ? setRemoving(index) : remove(index))}
+                          onClick={() => {
+                            if (leaving !== null) return;
+                            if (Object.keys(preview.drafts).length > 0) setRemoving(index);
+                            else remove(index);
+                          }}
                         />
                       )}
                     </HStack>
                   </HStack>
-                  <VStack className="flex-1" style={{ minHeight: Math.max(MIN_HEIGHT, (sizes[index]?.height ?? 0) * zoom) }}>
+                  <VStack className="flex-1" style={{ minHeight: Math.max(MIN_HEIGHT, (sizes[id]?.height ?? 0) * zoom) }}>
                     {shown && (
                       <PreviewFrame
                         title={`${name}: ${fullName(state, shown.component)}`}
@@ -141,8 +166,8 @@ export function CompareView({ state, dispatch }: EditorProps) {
                         onSelect={select}
                         onSize={({ width, currentHeight: height }) =>
                           setSizes((sizes) => {
-                            const known = sizes[index]?.content === content ? sizes[index].width : 0;
-                            return { ...sizes, [index]: { content, width: Math.max(known, width), height } };
+                            const known = sizes[id]?.content === content ? sizes[id].width : 0;
+                            return { ...sizes, [id]: { content, width: Math.max(known, width), height } };
                           })
                         }
                       />

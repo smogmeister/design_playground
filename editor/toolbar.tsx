@@ -21,7 +21,7 @@ const modes = {
   system: { name: "System", icon: SystemIcon, next: "light" },
 } as const;
 
-/** All three lie on top of each other. The next one waits a quarter turn back, so each switch turns it in. */
+/** All three lie on top of each other. The next one waits a quarter turn back, small and blurred, so each switch turns it in as one icon. */
 function ModeIcon({ mode }: { mode: Workspace["mode"] }) {
   return (
     <HStack as="span" className="grid *:col-start-1 *:row-start-1">
@@ -30,8 +30,8 @@ function ModeIcon({ mode }: { mode: Workspace["mode"] }) {
           key={id}
           icon={icon}
           data-keeps-motion=""
-          className={`motion-safe:transition-[rotate,opacity] motion-safe:duration-(--duration-medium-min) ${
-            id === mode ? "" : id === modes[mode].next ? "-rotate-90 opacity-0" : "rotate-90 opacity-0"
+          className={`motion-safe:transition-[rotate,scale,opacity,filter] motion-safe:duration-(--duration-medium-min) ${
+            id === mode ? "" : id === modes[mode].next ? "-rotate-90 scale-50 opacity-0 blur-xs" : "rotate-90 scale-50 opacity-0 blur-xs"
           }`}
         />
       ))}
@@ -78,6 +78,8 @@ export function Toolbar({ state, dispatch, onOpenStyles, className }: Props) {
             label="Zoom"
             isLabelHidden
             width={96}
+            // Below, not over the button: at the top of the window the list can't line up with it.
+            placement="below"
             value={String(zoom)}
             options={zooms.map((zoom) => ({ value: String(zoom), label: `${Math.round(zoom * 100)}%` }))}
             onChange={(zoom) => dispatch({ type: "zoom", zoom: Number(zoom) })}
@@ -87,6 +89,7 @@ export function Toolbar({ state, dispatch, onOpenStyles, className }: Props) {
           label="Active style"
           isLabelHidden
           width={208}
+          placement="below"
           placeholder="No style"
           value={own(state.styles, activeStyle) && activeStyle}
           options={[

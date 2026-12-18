@@ -67,7 +67,14 @@ export default function PreviewPage() {
   }, [shown]);
 
   if (!shown) return null;
-  if ("error" in shown) return <ErrorMessage error={shown.error} />;
+  // In the box too, so the editor gets a size and shows the frame.
+  if ("error" in shown) {
+    return (
+      <div ref={box}>
+        <ErrorMessage error={shown.error} />
+      </div>
+    );
+  }
 
   const { Content, state } = shown;
   const content = (

@@ -59,12 +59,13 @@ export function Editor({ files, sources }: { files: StoredFiles; sources: Source
   }, [mode]);
 
   // Each panel slides off its own side, and stays mounted, so the search and the open tab are kept. It leaves
-  // the layout at once, so the previews take their new size once, under the moving panels.
+  // the layout at once, so the previews take their new size once, under the moving panels. Quicker than
+  // Astryx's medium, because switching to Focus brings the right panel back many times a day.
   const panel = (isHidden: boolean, hidden: string, start: string) =>
     `transition-discrete motion-safe:transition-[translate,display] ${
       isHidden
-        ? `motion-safe:duration-(--duration-medium-min) absolute hidden ${hidden}`
-        : `motion-safe:duration-(--duration-medium) ${hasLoaded ? start : ""}`
+        ? `motion-safe:duration-(--duration-fast-max) absolute hidden ${hidden}`
+        : `motion-safe:duration-(--duration-medium-min) ${hasLoaded ? start : ""}`
     }`;
 
   const { view } = state.workspace;

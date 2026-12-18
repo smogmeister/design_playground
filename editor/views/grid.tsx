@@ -109,7 +109,8 @@ export function GridView({ state, dispatch }: EditorProps) {
                 label={`Open ${tile.title} in Focus`}
                 variant="transparent"
                 padding={0}
-                className="min-w-0 grow overflow-hidden border border-border"
+                // The preview covers the card's own hover, so the border shows it.
+                className="min-w-0 grow overflow-hidden border border-border transition-[border-color] hover:border-border-strong"
                 // 1px less, so rounding can't push the last tile of a row to the next one.
                 style={{ flexBasis: columns ? `calc((100% + ${GAP}px) / ${columns} - ${GAP + 1}px)` : tile.width }}
                 onClick={() => open(tile)}

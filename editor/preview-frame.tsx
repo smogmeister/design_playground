@@ -17,6 +17,8 @@ export function PreviewFrame({ title, state, zoom, onSelect, onSize, loading }: 
   const frame = useRef<HTMLIFrameElement>(null);
   const scroller = useRef<HTMLElement>(null);
   const [isListening, setIsListening] = useState(false);
+  // Hidden until the first size comes, so a frame fades in with its component instead of popping in empty.
+  const [hasSize, setHasSize] = useState(false);
 
   const send = useEffectEvent(() => {
     const message: ToPreview = { type: "state", state };
@@ -26,7 +28,10 @@ export function PreviewFrame({ title, state, zoom, onSelect, onSize, loading }: 
     if (event.source !== frame.current?.contentWindow || event.origin !== location.origin) return;
     if (event.data?.type === "ready") send();
     if (event.data?.type === "select") onSelect?.();
-    if (event.data?.type === "size") onSize?.(event.data.size);
+    if (event.data?.type === "size") {
+      setHasSize(true);
+      onSize?.(event.data.size);
+    }
   });
 
   // The iframe is created only once someone is listening, so its "ready" can't be missed.
@@ -72,7 +77,7 @@ export function PreviewFrame({ title, state, zoom, onSelect, onSize, loading }: 
               src="/preview"
               title={title}
               loading={loading}
-              className="max-w-none shrink-0 origin-top-left"
+              className={`max-w-none shrink-0 origin-top-left transition-opacity duration-(--duration-fast-max) ${hasSize ? "" : "opacity-0"}`}
               style={{ width: `calc(100cqw / ${page})`, height: `calc(100cqh / ${page})`, transform: `scale(${zoom})` }}
             />
           )}

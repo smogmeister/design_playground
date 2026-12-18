@@ -1,4 +1,5 @@
 import { Button } from "@astryxdesign/core/Button";
+import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { FormLayout } from "@astryxdesign/core/FormLayout";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { Section } from "@astryxdesign/core/Section";
@@ -40,6 +41,7 @@ export function ControlsTab({ state, dispatch }: EditorProps) {
   if (!shown) return null;
 
   const { variants, settings, states } = state.components[preview.component];
+  const hasControls = variants.length > 1 || Object.keys(settings).length > 0 || states.length > 1;
 
   return (
     // The key drops a half-typed number when another preview or component is shown.
@@ -60,6 +62,15 @@ export function ControlsTab({ state, dispatch }: EditorProps) {
       </Section>
 
       <VStack key={round}>
+        {!hasControls && (
+          <Section variant="transparent" padding={4} dividers={["top"]}>
+            <EmptyState
+              isCompact
+              title="Nothing to change"
+              description="This component has no settings, variants or states. Add them in its settings.ts."
+            />
+          </Section>
+        )}
         {variants.length > 1 && (
           <PanelSection title="Variant">
             <ChoiceField
